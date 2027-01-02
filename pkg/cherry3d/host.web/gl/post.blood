@@ -114,71 +114,72 @@ void main() {
 }
 """
 
-/// Bloom 5x5 Gaussian downsample (progressive pyramid level, sigma 1 texel).
+/// Bloom 5x5 Gaussian downsample (progressive pyramid level, sigma 1 texel)
+/// in 3x3 bilinear taps (exact for a linear-filtered source).
 pub const GLSL_WEB_POST_BLOOM_DOWN: str = """
 #version 300 es
 precision highp float;
 uniform sampler2D bmap;
 out vec4 out_color;
-const float W[5] = float[5](0.05448868, 0.24420134, 0.40261995, 0.24420134, 0.05448868);
 void main() {
     ivec2 q = ivec2(gl_FragCoord.xy);
     vec2 srcSize = vec2(textureSize(bmap, 0));
     vec2 center = (vec2(q) * 2.0 + 1.0) / srcSize;
+    const float w0 = 0.40261995;
+    const float ws = 0.29869002;
+    const float oa = 1.182425;
     vec3 acc = vec3(0.0);
-    for (int dy = -2; dy <= 2; dy++)
-        for (int dx = -2; dx <= 2; dx++)
-            acc += texture(bmap, center + vec2(float(dx), float(dy)) / srcSize).rgb
-                * (W[dx + 2] * W[dy + 2]);
+    for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++) {
+            vec2 off = vec2(float(i), float(j)) * oa / srcSize;
+            float w = (i == 0 ? w0 : ws) * (j == 0 ? w0 : ws);
+            acc += texture(bmap, center + off).rgb * w;
+        }
     out_color = vec4(acc, 1.0);
 }
 """
 
-/// Bloom separable 25-tap Gaussian blur on the coarsest level (sigma 6 texels).
+/// Bloom separable 25-tap Gaussian blur on the coarsest level (sigma 6 texels)
+/// in 13 bilinear taps (exact for a linear-filtered source).
 pub const GLSL_WEB_POST_BLOOM_DOWN_WIDE: str = """
 #version 300 es
 precision highp float;
 uniform sampler2D bmap;
 uniform vec4 pp;
 out vec4 out_color;
-const float W[25] = float[25](0.00934425, 0.01286107, 0.01721656, 0.02241568, 0.02838531, 0.03496002, 0.04187800, 0.04879064, 0.05528703, 0.06093213, 0.06531391, 0.06809282, 0.06904515, 0.06809282, 0.06531391, 0.06093213, 0.05528703, 0.04879064, 0.04187800, 0.03496002, 0.02838531, 0.02241568, 0.01721656, 0.01286107, 0.00934425);
+const float WO[6] = float[6](1.489585, 3.475714, 5.46188, 7.448104, 9.434408, 11.420811);
+const float WW[6] = float[6](0.13340673, 0.11621916, 0.09066864, 0.06334533, 0.03963224, 0.02220532);
 void main() {
     ivec2 q = ivec2(gl_FragCoord.xy);
     vec2 inv = 1.0 / vec2(textureSize(bmap, 0));
     vec2 center = (vec2(q) + 0.5) * inv;
     vec2 dir = (pp.x > 0.5 ? vec2(1.0, 0.0) : vec2(0.0, 1.0)) * inv;
-    vec3 acc = vec3(0.0);
-    for (int i = -12; i <= 12; i++)
-        acc += texture(bmap, center + float(i) * dir).rgb * W[i + 12];
+    vec3 acc = texture(bmap, center).rgb * 0.06904515;
+    for (int i = 0; i < 6; i++) {
+        acc += (texture(bmap, center + WO[i] * dir).rgb
+              + texture(bmap, center - WO[i] * dir).rgb) * WW[i];
+    }
     out_color = vec4(acc, 1.0);
 }
 """
 
-/// Bloom bilinear upsample added onto the finer level.
+/// Bloom bilinear upsample added onto the finer level (2 texture reads).
 pub const GLSL_WEB_POST_BLOOM_UP: str = """
 #version 300 es
 precision highp float;
 uniform sampler2D bmap;
 uniform sampler2D nmap;
 out vec4 out_color;
-vec3 fc(ivec2 ij) {
-    return texelFetch(bmap, clamp(ij, ivec2(0), textureSize(bmap, 0) - 1), 0).rgb;
-}
 void main() {
     ivec2 o = ivec2(gl_FragCoord.xy);
-    vec2 ss = vec2(textureSize(bmap, 0));
     vec2 ds = vec2(textureSize(nmap, 0));
-    vec2 sx = (vec2(o) + 0.5) * ss / ds - 0.5;
-    ivec2 i0 = ivec2(floor(sx));
-    vec2 f = sx - vec2(i0);
-    vec3 a = mix(fc(i0), fc(i0 + ivec2(1, 0)), f.x);
-    vec3 b = mix(fc(i0 + ivec2(0, 1)), fc(i0 + ivec2(1, 1)), f.x);
+    vec3 up = texture(bmap, (vec2(o) + 0.5) / ds).rgb;
     vec3 base = texelFetch(nmap, o, 0).rgb;
-    out_color = vec4(base + (a + (b - a) * f.y), 1.0);
+    out_color = vec4(base + up, 1.0);
 }
 """
 
-/// Final full-resolution additive bloom composite.
+/// Final full-resolution additive bloom composite (2 texture reads).
 pub const GLSL_WEB_POST_BLOOM_COMP: str = """
 #version 300 es
 precision highp float;
@@ -186,25 +187,17 @@ uniform sampler2D bmap;
 uniform sampler2D nmap;
 uniform vec4 pp;
 out vec4 out_color;
-vec3 bc(ivec2 ij) {
-    return texelFetch(nmap, clamp(ij, ivec2(0), textureSize(nmap, 0) - 1), 0).rgb;
-}
 void main() {
     ivec2 o = ivec2(gl_FragCoord.xy);
-    vec2 ss = vec2(textureSize(nmap, 0));
     vec2 ds = vec2(textureSize(bmap, 0));
-    vec2 sx = (vec2(o) + 0.5) * ss / ds - 0.5;
-    ivec2 i0 = ivec2(floor(sx));
-    vec2 f = sx - vec2(i0);
-    vec3 a = mix(bc(i0), bc(i0 + ivec2(1, 0)), f.x);
-    vec3 b = mix(bc(i0 + ivec2(0, 1)), bc(i0 + ivec2(1, 1)), f.x);
+    vec3 up = texture(nmap, (vec2(o) + 0.5) / ds).rgb;
     vec3 base = texelFetch(bmap, o, 0).rgb;
-    out_color = vec4(base + (a + (b - a) * f.y) * pp.x * 1.8, 1.0);
+    out_color = vec4(base + up * pp.x * 1.8, 1.0);
 }
 """
 
 /// Screen-space ambient occlusion: GTAO-style horizon integration with 8
-/// azimuth slices x 6 geometric radial steps, interleaved-gradient-noise
+/// azimuth slices x 4 geometric radial steps, interleaved-gradient-noise
 /// rotation and smooth range falloff.
 pub const GLSL_WEB_POST_SSAO: str = """
 #version 300 es
@@ -231,7 +224,8 @@ void main() {
     float d = texture(nmap, uv).r;
     if (d >= 0.99999) { out_color = vec4(1.0); return; }
     vec3 p = view_pos(uv, d);
-    vec3 n = normalize(texelFetch(bmap, ivec2(gl_FragCoord.xy), 0).rgb * 2.0 - 1.0);
+    ivec2 nfc = clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(bmap, 0) - 1);
+    vec3 n = normalize(texelFetch(bmap, nfc, 0).rgb * 2.0 - 1.0);
     // Interleaved gradient noise: blue-noise spectrum, no 4x4 tile repetition.
     float ign = fract(52.9829189 * fract(0.06711056 * gl_FragCoord.x
                                       + 0.00583715 * gl_FragCoord.y));
@@ -248,7 +242,7 @@ void main() {
     float kNF = near * far;
     float occ = 0.0;
     const int SLICES = 8;
-    const int STEPS = 6;
+    const int STEPS = 4;
     for (int s = 0; s < SLICES; s++) {
         float ang = baseAngle + float(s) * (6.2831853 / float(SLICES));
         vec3 dir = tanX * cos(ang) + tanY * sin(ang);
@@ -271,7 +265,7 @@ void main() {
                 horizon += elev;
             }
         }
-        horizon /= 6.0;
+        horizon /= 4.0;
         // Cosine-weighted hemisphere visibility of the measured horizon.
         // smooth slice visibility
         occ += horizon * horizon / (1.0 + horizon * horizon);
@@ -291,8 +285,8 @@ void main() {
 }
 """
 
-/// SSAO depth-guided bilateral blur in 9 bilinear taps and multiply onto
-/// linear HDR colour (depth-derived normal weighting in both backends).
+/// SSAO depth-guided 5-tap cross bilateral blur and multiply onto linear HDR
+/// colour (depth-derived normal weighting in both backends).
 pub const GLSL_WEB_POST_SSAO_APPLY: str = """
 #version 300 es
 precision highp float;
@@ -306,22 +300,22 @@ float lin(float d) {
 }
 void main() {
     ivec2 o = ivec2(gl_FragCoord.xy);
-    vec2 res = vec2(textureSize(nmap, 0));
+    vec2 res = vec2(textureSize(emap, 0));
     vec2 uv = (vec2(o) + 0.5) / res;
-    vec2 d = 1.5 / res;
     float zc = lin(texture(emap, uv).r);
+    ivec2 hi = textureSize(nmap, 0) - 1;
     float sum = 0.0, wsum = 0.0;
-    for (int j = -1; j <= 1; j++)
-        for (int i = -1; i <= 1; i++) {
-            vec2 q = uv + vec2(float(i), float(j)) * d;
-            float dz = abs(zc - lin(texture(emap, q).r)) / max(pp.z, 0.01);
-            float wd = exp(-dz * dz * 3.0);
-            float ws = float((i == 0 ? 2 : 1) * (j == 0 ? 2 : 1));
-            float w = ws * (0.35 + 0.65 * wd);
-            sum += texture(nmap, q).r * w;
-            wsum += w;
-        }
-    float ao = wsum > 0.0 ? sum / wsum : texture(nmap, uv).r;
+    for (int k = 0; k < 5; k++) {
+        ivec2 off = k == 0 ? ivec2(0) : (k == 1 ? ivec2(1, 0)
+            : (k == 2 ? ivec2(-1, 0) : (k == 3 ? ivec2(0, 1) : ivec2(0, -1))));
+        ivec2 q = clamp(o + off, ivec2(0), hi);
+        float dz = abs(zc - lin(texture(emap, (vec2(q) + 0.5) / res).r)) / max(pp.z, 0.01);
+        float wd = exp(-dz * dz * 3.0);
+        float w = (k == 0 ? 2.0 : 1.0) * (0.35 + 0.65 * wd);
+        sum += texelFetch(nmap, q, 0).r * w;
+        wsum += w;
+    }
+    float ao = wsum > 0.0 ? sum / wsum : 0.0;
     out_color = vec4(texelFetch(bmap, o, 0).rgb * ao, 1.0);
 }
 """
@@ -344,11 +338,13 @@ vec4 sample_tex(vec2 uv) { return textureLod(bmap, uv, 0.0); }
 float lum(vec2 uv) { return dot(sample_tex(uv).rgb, vec3(0.3, 0.59, 0.11)); }
 struct LuminanceData {
     float m, n, e, s, w, ne, nw, se, sw, highest, lowest, contrast;
+    vec3 mc;
 };
 LuminanceData sample_neighborhood(vec2 uv) {
     vec2 tx = pp.xy;
     LuminanceData l;
-    l.m = lum(uv);
+    l.mc = sample_tex(uv).rgb;
+    l.m = dot(l.mc, vec3(0.3, 0.59, 0.11));
     l.n = lum(uv + vec2(0.0, tx.y));
     l.e = lum(uv + vec2(tx.x, 0.0));
     l.s = lum(uv - vec2(0.0, tx.y));
@@ -376,7 +372,7 @@ void main() {
     vec2 texSize = pp.xy;
     LuminanceData l = sample_neighborhood(uv);
     if (l.contrast < max(CONTRAST_THRESHOLD, RELATIVE_THRESHOLD * l.highest)) {
-        out_color = sample_tex(uv);
+        out_color = vec4(l.mc, 1.0);
         return;
     }
     float horizontal = abs(l.n + l.s - 2.0 * l.m) * 2.0
@@ -447,7 +443,7 @@ void main() {
     vec2 fuv = uv;
     if (isHorizontal) fuv.y += pixelStep * finalBlend;
     else fuv.x += pixelStep * finalBlend;
-    out_color = sample_tex(fuv);
+    out_color = finalBlend > 0.0 ? sample_tex(fuv) : vec4(l.mc, 1.0);
 }
 """
 
@@ -569,14 +565,25 @@ void main() {
     vec2 stepUv = 2.0 / fullRes;
     vec3 acc = vec3(0.0);
     float cnt = 0.0;
-    for (int gy = -4; gy <= 4; gy++)
-        for (int gx = -4; gx <= 4; gx++) {
-            float r2 = float(gx * gx + gy * gy);
-            if (r2 <= float(r * r) + 0.25) {
-                acc += texture(bmap, clamp(centerUv + vec2(float(gx), float(gy)) * stepUv, 0.0, 1.0)).rgb;
-                cnt += 1.0;
-            }
+    if (r == 1) {
+        acc = texture(bmap, centerUv).rgb
+            + texture(bmap, clamp(centerUv + vec2(stepUv.x, 0.0), 0.0, 1.0)).rgb
+            + texture(bmap, clamp(centerUv - vec2(stepUv.x, 0.0), 0.0, 1.0)).rgb
+            + texture(bmap, clamp(centerUv + vec2(0.0, stepUv.y), 0.0, 1.0)).rgb
+            + texture(bmap, clamp(centerUv - vec2(0.0, stepUv.y), 0.0, 1.0)).rgb;
+        cnt = 5.0;
+    } else {
+        int n = r == 2 ? 11 : (r == 3 ? 17 : 25);
+        for (int i = 0; i < 25; i++) {
+            if (i >= n) break;
+            float fi = float(i);
+            float rad = sqrt((fi + 0.5) / float(n)) * float(r);
+            float ang = fi * 2.39996323;
+            vec2 off = vec2(cos(ang), sin(ang)) * rad;
+            acc += texture(bmap, clamp(centerUv + off * stepUv, 0.0, 1.0)).rgb;
+            cnt += 1.0;
         }
+    }
     out_color = vec4(acc / max(cnt, 1.0), 1.0);
 }
 """

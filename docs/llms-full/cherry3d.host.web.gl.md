@@ -15,7 +15,7 @@
 
 Contexto local: [pkg/cherry3d/host.web/gl/AGENTS.md](../../pkg/cherry3d/host.web/gl/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 131 items en 16 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 135 items en 17 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `pkg/cherry3d/host.web/gl/batch.blood`
 
@@ -443,19 +443,21 @@ Bloom bright-pass extraction combined with the first 2x2 downsample.
 
 ### `pub const GLSL_WEB_POST_BLOOM_COMP: str`
 
-Final full-resolution additive bloom composite.
+Final full-resolution additive bloom composite (2 texture reads).
 
 ### `pub const GLSL_WEB_POST_BLOOM_DOWN: str`
 
-Bloom 5x5 Gaussian downsample (progressive pyramid level, sigma 1 texel).
+Bloom 5x5 Gaussian downsample (progressive pyramid level, sigma 1 texel)
+in 3x3 bilinear taps (exact for a linear-filtered source).
 
 ### `pub const GLSL_WEB_POST_BLOOM_DOWN_WIDE: str`
 
-Bloom separable 25-tap Gaussian blur on the coarsest level (sigma 6 texels).
+Bloom separable 25-tap Gaussian blur on the coarsest level (sigma 6 texels)
+in 13 bilinear taps (exact for a linear-filtered source).
 
 ### `pub const GLSL_WEB_POST_BLOOM_UP: str`
 
-Bloom bilinear upsample added onto the finer level.
+Bloom bilinear upsample added onto the finer level (2 texture reads).
 
 ### `pub const GLSL_WEB_POST_DOF: str`
 
@@ -491,13 +493,13 @@ Linear HDR vertex shader of the simple (non-glTF) web scene.
 ### `pub const GLSL_WEB_POST_SSAO: str`
 
 Screen-space ambient occlusion: GTAO-style horizon integration with 8
-azimuth slices x 6 geometric radial steps, interleaved-gradient-noise
+azimuth slices x 4 geometric radial steps, interleaved-gradient-noise
 rotation and smooth range falloff.
 
 ### `pub const GLSL_WEB_POST_SSAO_APPLY: str`
 
-SSAO depth-guided bilateral blur in 9 bilinear taps and multiply onto
-linear HDR colour (depth-derived normal weighting in both backends).
+SSAO depth-guided 5-tap cross bilateral blur and multiply onto linear HDR
+colour (depth-derived normal weighting in both backends).
 
 ### `pub const GLSL_WEB_POST_TAA: str`
 
@@ -507,6 +509,24 @@ Catmull-Rom history filter, depth rejection and convergent static blending.
 ### `pub const GLSL_WEB_POST_VS: str`
 
 Full-screen triangle vertex shader shared by all post-processing passes.
+
+## `pkg/cherry3d/host.web/gl/post_fuse.blood`
+
+### `pub const GLSL_WEB_POST_BLOOM_COMP_OUT: str`
+
+Fused bloom composite + output tone map.
+
+### `pub const GLSL_WEB_POST_DOF_COMP_OUT: str`
+
+Fused DOF CoC composite + output tone map.
+
+### `pub const GLSL_WEB_POST_FXAA_OUT: str`
+
+Fused FXAA 3.11 + output tone map.
+
+### `pub const GLSL_WEB_POST_SSAO_APPLY_OUT: str`
+
+Fused SSAO apply (5-tap depth-guided cross) + output tone map.
 
 ## `pkg/cherry3d/host.web/gl/prim.blood`
 

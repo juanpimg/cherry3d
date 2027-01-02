@@ -28,6 +28,7 @@ import { createScene } from '/repo/js/web/api.js';
 import '/repo/js/web/webgpu.js';
 import '/repo/js/web/dist/load.js';
 import '/repo/js/web/dist/workers.js';
+import { installPost } from './scoreboard-post.js';
 
 const W = 1920, H = 1080, DT = 1 / 60;
 const YAW = 0.6, PITCH = 0.5, SPACING = 1.5;
@@ -1706,5 +1707,48 @@ window.scoreDispose = async () => {
     try { await e?.dispose?.(); } catch {}
   }));
   if (typeof gc === 'function') { gc(); await new Promise(r => setTimeout(r, 0)); }
+};
+// ---- post per-effect rows (js/web/test/scoreboard-post.js) ----
+installPost({ W, H, DT, builders, cherryBase, threeBase, wrapCherry, gltfLighting,
+  matchShadowPass, loadGltfScene, HDRLoader, pmremOf, grabEngine, syncEngine,
+  measureGpu, gpuDraws, gpuTris });
+window.scorePostMeasure = async (which, effect, frames, opts = {}) => {
+  const e = window.score.engines[which];
+  if (!e || e.unsupported) return null;
+  const measureMode = async mode => {
+    await e.setMode(mode);
+    const out = { backend: e.backend, frames };
+    e.timing = true;
+    for (let i = 0; i < 2; i++) e.step(i * DT);
+    await syncEngine(e);
+    const t0 = performance.now();
+    for (let i = 0; i < frames; i++) e.step((i + 2) * DT);
+    await syncEngine(e);
+    out.wallMs = +((performance.now() - t0) / frames).toFixed(4);
+    const t1 = performance.now();
+    for (let i = 0; i < frames; i++) e.step((i + 2) * DT);
+    const submit = (performance.now() - t1) / frames;
+    await syncEngine(e);
+    out.cpuMs = +submit.toFixed(4);
+    if (opts.gpu !== false) out.gpuMs = await measureGpu(e, frames);
+    e.timing = false;
+    if (e.backend === 'webgpu') {
+      gpuDraws.cherry = gpuDraws.three = gpuTris.cherry = gpuTris.three = 0;
+      e.step(999 * DT); await syncEngine(e);
+    }
+    out.info = e.info();
+    out.primary = e.backend === 'webgpu'
+      ? (out.gpuMs != null ? Math.max(out.cpuMs, out.gpuMs) : out.cpuMs)
+      : out.wallMs;
+    return out;
+  };
+  if (effect === 'base') {
+    const r = await measureMode('base');
+    return { base: null, effect: r, effectId: effect };
+  }
+  const order = opts.reverse ? [effect, 'base'] : ['base', effect];
+  const res = {};
+  for (const mode of order) res[mode] = await measureMode(mode);
+  return { base: res.base, effect: res[effect], effectId: effect };
 };
 window.scoreReady = true;

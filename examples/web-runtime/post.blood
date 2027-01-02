@@ -99,6 +99,14 @@ pub const P_DOF_COMP: u32 = 212u32
 pub const P_BLOOM_DOWN_WIDE: u32 = 213u32
 /// Post program: linear HDR simple scene shader.
 pub const P_SIMPLE: u32 = 900u32
+/// Post program: fused SSAO apply + output tone map.
+pub const P_SSAO_APPLY_OUT: u32 = 214u32
+/// Post program: fused FXAA + output tone map.
+pub const P_FXAA_OUT: u32 = 215u32
+/// Post program: fused bloom composite + output tone map.
+pub const P_BLOOM_COMP_OUT: u32 = 216u32
+/// Post program: fused DOF CoC composite + output tone map.
+pub const P_DOF_COMP_OUT: u32 = 217u32
 
 /// Shader slot: shared post full-screen vertex shader.
 pub const SH_POST_VS: u64 = 0u64
@@ -132,6 +140,14 @@ pub const SH_SSAO_APPLY: u64 = 12u64
 pub const SH_NORMAL_FS: u64 = 13u64
 /// Shader slot: DOF CoC composite fragment shader.
 pub const SH_DOF_COMP: u64 = 14u64
+/// Shader slot: fused SSAO apply + output fragment shader.
+pub const SH_SSAO_APPLY_OUT: u64 = 20u64
+/// Shader slot: fused FXAA + output fragment shader.
+pub const SH_FXAA_OUT: u64 = 21u64
+/// Shader slot: fused bloom composite + output fragment shader.
+pub const SH_BLOOM_COMP_OUT: u64 = 22u64
+/// Shader slot: fused DOF composite + output fragment shader.
+pub const SH_DOF_COMP_OUT: u64 = 23u64
 
 /// WebGPU post program: final output / tone mapping.
 const P_WG_OUTPUT: u32 = 0u32
@@ -161,6 +177,14 @@ const P_WG_DOF: u32 = 11u32
 const P_WG_DOF_COMP: u32 = 12u32
 /// WebGPU post program: hierarchical screen-space reflections.
 const P_WG_SSR: u32 = 13u32
+/// WebGPU post program: fused SSAO apply + output tone map.
+const P_WG_SSAO_APPLY_OUT: u32 = 14u32
+/// WebGPU post program: fused FXAA + output tone map.
+const P_WG_FXAA_OUT: u32 = 15u32
+/// WebGPU post program: fused bloom composite + output tone map.
+const P_WG_BLOOM_COMP_OUT: u32 = 16u32
+/// WebGPU post program: fused DOF composite + output tone map.
+const P_WG_DOF_COMP_OUT: u32 = 17u32
 
 /// `si` offset: post effect flags.
 pub const I_POST_FLAGS: u64 = 8230u64
@@ -279,7 +303,15 @@ pub fn post_init_shaders(mut si: [u32], mut db: [u8]) {
         cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_DOWN_WIDE, c14)
     let c16 = post_put_shader(mut si, mut db, SH_SSR,
         cherry3d.host.web.gl.GLSL_WEB_POST_SSR_FS, c15)
-    si[I_GLTF_DB_USED] = c16.to_u32()
+    let c17 = post_put_shader(mut si, mut db, SH_SSAO_APPLY_OUT,
+        cherry3d.host.web.gl.GLSL_WEB_POST_SSAO_APPLY_OUT, c16)
+    let c18 = post_put_shader(mut si, mut db, SH_FXAA_OUT,
+        cherry3d.host.web.gl.GLSL_WEB_POST_FXAA_OUT, c17)
+    let c19 = post_put_shader(mut si, mut db, SH_BLOOM_COMP_OUT,
+        cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_COMP_OUT, c18)
+    let c20 = post_put_shader(mut si, mut db, SH_DOF_COMP_OUT,
+        cherry3d.host.web.gl.GLSL_WEB_POST_DOF_COMP_OUT, c19)
+    si[I_GLTF_DB_USED] = c20.to_u32()
     si[I_POST_SH_READY] = 1u32
 }
 
@@ -313,6 +345,17 @@ fn post_emit_program_def(mut out: [u32], p: u64, si: [u32], prog: u32,
     emit_program_def(mut out, p, prog, si[vo], si[vo + 1u64], si[fo], si[fo + 1u64])
 }
 
+/// Last effect that can fuse its output with the final tone-map pass:
+/// 0 none, 1 FXAA, 2 bloom composite, 3 DOF composite, 4 SSAO apply.
+fn post_final_fuse(flags: u32) -> u32 {
+    if (flags & POST_FLAG_FXAA) != 0u32 { return 1u32 }
+    if (flags & POST_FLAG_BLOOM) != 0u32 { return 2u32 }
+    if (flags & POST_FLAG_TAA) != 0u32 { return 0u32 }
+    if (flags & POST_FLAG_DOF) != 0u32 { return 3u32 }
+    if (flags & POST_FLAG_SSAO) != 0u32 { return 4u32 }
+    0u32
+}
+
 /// Emits the post program definitions and render-target setup when needed.
 pub fn post_prepare(mut si: [u32], mut out: [u32], p: u64, w: u32, h: u32) -> u64 {
     if !post_active(si) { return p }
@@ -327,6 +370,7 @@ pub fn post_prepare(mut si: [u32], mut out: [u32], p: u64, w: u32, h: u32) -> u6
     let flags = si[I_POST_FLAGS]
     let cur = p
     let have = si[I_POST_PROG_READY]
+    let fuse = post_final_fuse(flags)
     let want = 1u32
         | (if (flags & POST_FLAG_BLOOM) != 0u32 { 2u32 | 512u32 } else { 0u32 })
         | (if (flags & POST_FLAG_SSAO) != 0u32 { 4u32 | 64u32 | 128u32 } else { 0u32 })
@@ -334,6 +378,10 @@ pub fn post_prepare(mut si: [u32], mut out: [u32], p: u64, w: u32, h: u32) -> u6
         | (if (flags & POST_FLAG_TAA) != 0u32 { 16u32 } else { 0u32 })
         | (if (flags & POST_FLAG_DOF) != 0u32 { 32u32 | 256u32 } else { 0u32 })
         | (if (flags & POST_FLAG_SSR) != 0u32 { 1024u32 } else { 0u32 })
+        | (if fuse == 4u32 { 2048u32 } else { 0u32 })
+        | (if fuse == 1u32 { 4096u32 } else { 0u32 })
+        | (if fuse == 2u32 { 8192u32 } else { 0u32 })
+        | (if fuse == 3u32 { 16384u32 } else { 0u32 })
     let mut_p = cur
     if (have & want) != want { si[I_GL_PROGRAM] = u32.MAX }
     if (have & 1u32) == 0u32 {
@@ -375,6 +423,18 @@ pub fn post_prepare(mut si: [u32], mut out: [u32], p: u64, w: u32, h: u32) -> u6
     }
     if (flags & POST_FLAG_DOF) != 0u32 && (have & 256u32) == 0u32 {
         mut_p = post_emit_program_def(mut out, mut_p, si, P_DOF_COMP, SH_POST_VS, SH_DOF_COMP)
+    }
+    if fuse == 4u32 && (have & 2048u32) == 0u32 {
+        mut_p = post_emit_program_def(mut out, mut_p, si, P_SSAO_APPLY_OUT, SH_POST_VS, SH_SSAO_APPLY_OUT)
+    }
+    if fuse == 1u32 && (have & 4096u32) == 0u32 {
+        mut_p = post_emit_program_def(mut out, mut_p, si, P_FXAA_OUT, SH_POST_VS, SH_FXAA_OUT)
+    }
+    if fuse == 2u32 && (have & 8192u32) == 0u32 {
+        mut_p = post_emit_program_def(mut out, mut_p, si, P_BLOOM_COMP_OUT, SH_POST_VS, SH_BLOOM_COMP_OUT)
+    }
+    if fuse == 3u32 && (have & 16384u32) == 0u32 {
+        mut_p = post_emit_program_def(mut out, mut_p, si, P_DOF_COMP_OUT, SH_POST_VS, SH_DOF_COMP_OUT)
     }
     si[I_POST_PROG_READY] = have | want
     if si[I_POST_TARGETS_READY] == 0u32 {
@@ -507,6 +567,11 @@ pub fn post_jitter_projection(proj: math.Mat4, si: [u32]) -> math.Mat4 {
 pub fn post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32], vp: math.Mat4, proj: math.Mat4, vp_plain: math.Mat4, w: u32, h: u32) -> u64 {
     if !post_active(si) { return p }
     let flags = si[I_POST_FLAGS]
+    let exposure = sf[F_POST_EXPOSURE]
+    let tonemap = si[I_POST_TONEMAP]
+    let mut_fuse = post_final_fuse(flags)
+    if mut_fuse == 2u32 && sf[F_POST_BLOOM_STRENGTH] <= 0.0f32 { mut_fuse = 0u32 }
+    let mut_fused = false
     let mut_p = p
     if (flags & POST_FLAG_MSAA) != 0u32 {
         mut_p = post_emit_gpu(mut out, mut_p, 2u32, T_MSAA, T_SCENE, 0u32)
@@ -534,14 +599,19 @@ pub fn post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32], vp
         let a5 = emit_vec4(mut out, a4, U_ALPHA_PARAMS,
             [sf[F_POST_SSAO_BIAS], sf[F_FAR], w.to_f32(), h.to_f32()])
         mut_p = post_emit_draw(mut si, mut out, a5)
-        let apply_dst = if ao_dst == T_A { T_B } else { T_A }
-        let b0 = post_begin_pass(mut si, mut out, mut_p, P_SSAO_APPLY, apply_dst)
+        let apply_dst = if mut_fuse == 4u32 { 0u32 } else if ao_dst == T_A { T_B } else { T_A }
+        let apply_prog = if mut_fuse == 4u32 { P_SSAO_APPLY_OUT } else { P_SSAO_APPLY }
+        let b0 = post_begin_pass(mut si, mut out, mut_p, apply_prog, apply_dst)
         let b1 = post_emit_tex(mut out, b0, 0u32, mut_src, 0u32)
         let b2 = post_emit_tex(mut out, b1, 1u32, ao_dst, 0u32)
         let b3 = post_emit_tex(mut out, b2, 2u32, T_NORMAL, 0u32)
         let b4 = post_emit_tex(mut out, b3, 3u32, T_NORMAL, 1u32)
         let b5 = emit_vec4(mut out, b4, U_PBR_PARAMS, [sf[F_NEAR], sf[F_FAR], radius, 0.0f32])
-        mut_p = post_emit_draw(mut si, mut out, b5)
+        let b6 = if mut_fuse == 4u32 {
+            emit_vec4(mut out, b5, U_EMISSIVE, [exposure, tonemap.to_f32(), 0.0f32, 0.0f32])
+        } else { b5 }
+        mut_p = post_emit_draw(mut si, mut out, b6)
+        if mut_fuse == 4u32 { mut_fused = true }
         mut_src = apply_dst
         mut_dst = if mut_src == T_A { T_B } else { T_A }
     }
@@ -554,8 +624,9 @@ pub fn post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32], vp
         let d4 = emit_vec4(mut out, d3, U_ALPHA_PARAMS,
             [si[I_POST_DOF_RADIUS].to_f32(), w.to_f32(), h.to_f32(), 0.0f32])
         mut_p = post_emit_draw(mut si, mut out, d4)
-        let apply_dst = mut_dst
-        let e0 = post_begin_pass(mut si, mut out, mut_p, P_DOF_COMP, apply_dst)
+        let apply_dst = if mut_fuse == 3u32 { 0u32 } else { mut_dst }
+        let comp_prog = if mut_fuse == 3u32 { P_DOF_COMP_OUT } else { P_DOF_COMP }
+        let e0 = post_begin_pass(mut si, mut out, mut_p, comp_prog, apply_dst)
         let e1 = post_emit_tex(mut out, e0, 0u32, mut_src, 0u32)
         let e2 = post_emit_tex(mut out, e1, 1u32, T_DOF_HALF, 0u32)
         let e3 = post_emit_tex(mut out, e2, 2u32, T_SCENE, 1u32)
@@ -563,7 +634,11 @@ pub fn post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32], vp
             [sf[F_NEAR], sf[F_FAR], sf[F_POST_DOF_FOCUS], sf[F_POST_DOF_APERTURE]])
         let e5 = emit_vec4(mut out, e4, U_ALPHA_PARAMS,
             [si[I_POST_DOF_RADIUS].to_f32(), w.to_f32(), h.to_f32(), 0.0f32])
-        mut_p = post_emit_draw(mut si, mut out, e5)
+        let e6 = if mut_fuse == 3u32 {
+            emit_vec4(mut out, e5, U_EMISSIVE, [exposure, tonemap.to_f32(), 0.0f32, 0.0f32])
+        } else { e5 }
+        mut_p = post_emit_draw(mut si, mut out, e6)
+        if mut_fuse == 3u32 { mut_fused = true }
         mut_src = apply_dst
         mut_dst = if mut_src == T_A { T_B } else { T_A }
     }
@@ -579,7 +654,7 @@ pub fn post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32], vp
         let blend = if tcur == 0u32 { 1.0f32 }
             else if static_cam && sf[F_POST_TAA_BLEND] < 0.999f32 {
                 1.0f32 / (si[I_POST_TAA_FRAMES].to_f32() + 1.0f32)
-            } else { std.num.max(sf[F_POST_TAA_BLEND], 0.35f32) }
+            } else { std.num.max(sf[F_POST_TAA_BLEND], 0.5f32) }
         let inv_vp = math.Mat4.try_inverse(vp_plain) ?? math.Mat4.IDENTITY
         let t0 = post_begin_pass(mut si, mut out, mut_p, P_TAA, tdst)
         let t1 = post_emit_tex(mut out, t0, 0u32, mut_src, 0u32)
@@ -637,22 +712,34 @@ pub fn post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32], vp
         let x2 = post_emit_tex(mut out, x1, 0u32, T_BQ2, 0u32)
         let x3 = post_emit_tex(mut out, x2, 1u32, T_BH, 0u32)
         mut_p = post_emit_draw(mut si, mut out, x3)
-        let c1 = post_begin_pass(mut si, mut out, mut_p, P_BLOOM_COMP, mut_dst)
+        let comp_dst = if mut_fuse == 2u32 { 0u32 } else { mut_dst }
+        let comp_prog = if mut_fuse == 2u32 { P_BLOOM_COMP_OUT } else { P_BLOOM_COMP }
+        let c1 = post_begin_pass(mut si, mut out, mut_p, comp_prog, comp_dst)
         let c2 = post_emit_tex(mut out, c1, 0u32, mut_src, 0u32)
         let c3 = post_emit_tex(mut out, c2, 1u32, T_BH2, 0u32)
         let c4 = emit_vec4(mut out, c3, U_PBR_PARAMS,
             [sf[F_POST_BLOOM_STRENGTH], 0.0f32, 0.0f32, 0.0f32])
-        mut_p = post_emit_draw(mut si, mut out, c4)
-        mut_src = mut_dst
+        let c5 = if mut_fuse == 2u32 {
+            emit_vec4(mut out, c4, U_EMISSIVE, [exposure, tonemap.to_f32(), 0.0f32, 0.0f32])
+        } else { c4 }
+        mut_p = post_emit_draw(mut si, mut out, c5)
+        if mut_fuse == 2u32 { mut_fused = true }
+        mut_src = comp_dst
         mut_dst = if mut_src == T_A { T_B } else { T_A }
     }
     if (flags & POST_FLAG_FXAA) != 0u32 {
-        let f0 = post_begin_pass(mut si, mut out, mut_p, P_FXAA, mut_dst)
+        let f_dst = if mut_fuse == 1u32 { 0u32 } else { mut_dst }
+        let f_prog = if mut_fuse == 1u32 { P_FXAA_OUT } else { P_FXAA }
+        let f0 = post_begin_pass(mut si, mut out, mut_p, f_prog, f_dst)
         let f1 = post_emit_tex(mut out, f0, 0u32, mut_src, 0u32)
         let f2 = emit_vec4(mut out, f1, U_PBR_PARAMS,
             [1.0f32 / w.to_f32(), 1.0f32 / h.to_f32(), 0.0f32, 0.0f32])
-        mut_p = post_emit_draw(mut si, mut out, f2)
-        mut_src = mut_dst
+        let f3 = if mut_fuse == 1u32 {
+            emit_vec4(mut out, f2, U_EMISSIVE, [exposure, tonemap.to_f32(), 0.0f32, 0.0f32])
+        } else { f2 }
+        mut_p = post_emit_draw(mut si, mut out, f3)
+        if mut_fuse == 1u32 { mut_fused = true }
+        mut_src = f_dst
         mut_dst = if mut_src == T_A { T_B } else { T_A }
     }
     if (flags & POST_FLAG_TAA) != 0u32 {
@@ -663,12 +750,10 @@ pub fn post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32], vp
         si[I_POST_TAA_CUR] = 0u32
         si[I_POST_TAA_FRAMES] = 0u32
     }
-    let exposure = sf[F_POST_EXPOSURE]
-    let tonemap = si[I_POST_TONEMAP]
-    let q = post_emit_output(mut si, mut out, mut_p, mut_src, exposure, tonemap)
     let _ = w
     let _ = h
-    q
+    if mut_fused { return mut_p }
+    post_emit_output(mut si, mut out, mut_p, mut_src, exposure, tonemap)
 }
 
 // ---------------------------------------------------------------------------
@@ -786,17 +871,17 @@ fn wg_post_prepare(mut si: [u32], mut out: [u32], p: u64, w: u32, h: u32) -> u64
         let sh = (eh / 2u32) + (eh % 2u32)
         let tw = (sw / 2u32) + (sw % 2u32)
         let th = (sh / 2u32) + (sh % 2u32)
-        mut_t = wg_post_target(mut out, mut_t, T_BH, hw, hh, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_BQ, qw, qh, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_BE, ew, eh, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_B4, sw, sh, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_B5, tw, th, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_B5H, tw, th, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_B5B, tw, th, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_BU4, sw, sh, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_BU3, ew, eh, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_BQ2, qw, qh, 0u32)
-        mut_t = wg_post_target(mut out, mut_t, T_BH2, hw, hh, 0u32)
+        mut_t = wg_post_target(mut out, mut_t, T_BH, hw, hh, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_BQ, qw, qh, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_BE, ew, eh, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_B4, sw, sh, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_B5, tw, th, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_B5H, tw, th, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_B5B, tw, th, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_BU4, sw, sh, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_BU3, ew, eh, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_BQ2, qw, qh, 4u32)
+        mut_t = wg_post_target(mut out, mut_t, T_BH2, hw, hh, 4u32)
     }
     si[I_POST_TARGETS_READY] = 1u32
     mut_t
@@ -844,6 +929,13 @@ fn wg_post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32],
                            vp: math.Mat4, proj: math.Mat4, vp_plain: math.Mat4,
                            w: u32, h: u32) -> u64 {
     let flags = si[I_POST_FLAGS]
+    let exposure = sf[F_POST_EXPOSURE]
+    let tonemap = si[I_POST_TONEMAP]
+    let mut_fuse = post_final_fuse(flags)
+    if mut_fuse == 2u32 && sf[F_POST_BLOOM_STRENGTH] <= 0.0f32 { mut_fuse = 0u32 }
+    let mut_fused = false
+    let outm = math.Mat4.IDENTITY
+    outm.x_axis = math.Vec4.new(exposure, tonemap.to_f32(), 0.0f32, 0.0f32)
     let mut_p = p
     if (flags & POST_FLAG_MSAA) != 0u32 {
         let depth = if (flags & (POST_FLAG_SSAO | POST_FLAG_SSR | POST_FLAG_TAA | POST_FLAG_DOF)) != 0u32 { 1u32 } else { 0u32 }
@@ -876,12 +968,14 @@ fn wg_post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32],
             [sf[F_POST_SSAO_BIAS], sf[F_FAR], w.to_f32(), h.to_f32()],
             inv_proj, proj, [0u32, T_NORMAL, 0u32, 1u32, T_NORMAL, 1u32])
         mut_slot += 1u32
-        let apply_dst = if ao_dst == T_A { T_B } else { T_A }
-        mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, P_WG_SSAO_APPLY, apply_dst, w, h,
+        let apply_dst = if mut_fuse == 4u32 { 0u32 } else if ao_dst == T_A { T_B } else { T_A }
+        let apply_prog = if mut_fuse == 4u32 { P_WG_SSAO_APPLY_OUT } else { P_WG_SSAO_APPLY }
+        mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, apply_prog, apply_dst, w, h,
             [sf[F_NEAR], sf[F_FAR], radius, 0.0f32], [0.0f32, 0.0f32, 0.0f32, 0.0f32],
-            math.Mat4.IDENTITY, math.Mat4.IDENTITY,
+            if mut_fuse == 4u32 { outm } else { math.Mat4.IDENTITY }, math.Mat4.IDENTITY,
             [0u32, mut_src, 0u32, 1u32, ao_dst, 0u32, 2u32, T_NORMAL, 0u32, 3u32, T_NORMAL, 1u32])
         mut_slot += 1u32
+        if mut_fuse == 4u32 { mut_fused = true }
         mut_src = apply_dst
         mut_dst = if mut_src == T_A { T_B } else { T_A }
     }
@@ -894,10 +988,13 @@ fn wg_post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32],
         mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, P_WG_DOF, T_DOF_HALF, dhw, dhh,
             pp, ap, id, id, [0u32, mut_src, 0u32, 1u32, T_SCENE, 1u32])
         mut_slot += 1u32
-        let apply_dst = mut_dst
-        mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, P_WG_DOF_COMP, apply_dst, w, h,
-            pp, ap, id, id, [0u32, mut_src, 0u32, 1u32, T_DOF_HALF, 0u32, 2u32, T_SCENE, 1u32])
+        let apply_dst = if mut_fuse == 3u32 { 0u32 } else { mut_dst }
+        let comp_prog = if mut_fuse == 3u32 { P_WG_DOF_COMP_OUT } else { P_WG_DOF_COMP }
+        mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, comp_prog, apply_dst, w, h,
+            pp, ap, if mut_fuse == 3u32 { outm } else { id }, id,
+            [0u32, mut_src, 0u32, 1u32, T_DOF_HALF, 0u32, 2u32, T_SCENE, 1u32])
         mut_slot += 1u32
+        if mut_fuse == 3u32 { mut_fused = true }
         mut_src = apply_dst
         mut_dst = if mut_src == T_A { T_B } else { T_A }
     }
@@ -913,7 +1010,7 @@ fn wg_post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32],
         let blend = if tcur == 0u32 { 1.0f32 }
             else if static_cam && sf[F_POST_TAA_BLEND] < 0.999f32 {
                 1.0f32 / (si[I_POST_TAA_FRAMES].to_f32() + 1.0f32)
-            } else { std.num.max(sf[F_POST_TAA_BLEND], 0.35f32) }
+            } else { std.num.max(sf[F_POST_TAA_BLEND], 0.5f32) }
         let inv_vp = math.Mat4.try_inverse(vp_plain) ?? math.Mat4.IDENTITY
         let static_flag = if static_cam { 1.0f32 } else { 0.0f32 }
         mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, P_WG_TAA, tdst, w, h,
@@ -973,20 +1070,28 @@ fn wg_post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32],
         mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, P_WG_BLOOM_UP, T_BH2, hw, hh,
             zero, zero, id, id, [0u32, T_BQ2, 0u32, 1u32, T_BH, 0u32])
         mut_slot += 1u32
-        mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, P_WG_BLOOM_COMP, mut_dst, w, h,
-            [sf[F_POST_BLOOM_STRENGTH], 0.0f32, 0.0f32, 0.0f32], zero, id, id,
+        let comp_dst = if mut_fuse == 2u32 { 0u32 } else { mut_dst }
+        let comp_prog = if mut_fuse == 2u32 { P_WG_BLOOM_COMP_OUT } else { P_WG_BLOOM_COMP }
+        mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, comp_prog, comp_dst, w, h,
+            [sf[F_POST_BLOOM_STRENGTH], 0.0f32, 0.0f32, 0.0f32], zero,
+            if mut_fuse == 2u32 { outm } else { id }, id,
             [0u32, mut_src, 0u32, 1u32, T_BH2, 0u32])
         mut_slot += 1u32
-        mut_src = mut_dst
+        if mut_fuse == 2u32 { mut_fused = true }
+        mut_src = comp_dst
         mut_dst = if mut_src == T_A { T_B } else { T_A }
     }
     if (flags & POST_FLAG_FXAA) != 0u32 {
-        mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, P_WG_FXAA, mut_dst, w, h,
+        let f_dst = if mut_fuse == 1u32 { 0u32 } else { mut_dst }
+        let f_prog = if mut_fuse == 1u32 { P_WG_FXAA_OUT } else { P_WG_FXAA }
+        mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, f_prog, f_dst, w, h,
             [1.0f32 / w.to_f32(), 1.0f32 / h.to_f32(), 0.0f32, 0.0f32],
-            [0.0f32, 0.0f32, 0.0f32, 0.0f32], math.Mat4.IDENTITY, math.Mat4.IDENTITY,
+            [0.0f32, 0.0f32, 0.0f32, 0.0f32],
+            if mut_fuse == 1u32 { outm } else { math.Mat4.IDENTITY }, math.Mat4.IDENTITY,
             [0u32, mut_src, 0u32])
         mut_slot += 1u32
-        mut_src = mut_dst
+        if mut_fuse == 1u32 { mut_fused = true }
+        mut_src = f_dst
         mut_dst = if mut_src == T_A { T_B } else { T_A }
     }
     if (flags & POST_FLAG_TAA) != 0u32 {
@@ -997,8 +1102,8 @@ fn wg_post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32],
         si[I_POST_TAA_CUR] = 0u32
         si[I_POST_TAA_FRAMES] = 0u32
     }
-    let exposure = sf[F_POST_EXPOSURE]
-    let tonemap = si[I_POST_TONEMAP]
+    let _ = exposure
+    if mut_fused { return mut_p }
     wg_post_pass_draw(mut out, mut_p, mut_slot, P_WG_OUTPUT, 0u32, w, h,
         [exposure, tonemap.to_f32(), 0.0f32, 0.0f32],
         [0.0f32, 0.0f32, 0.0f32, 0.0f32], math.Mat4.IDENTITY, math.Mat4.IDENTITY,

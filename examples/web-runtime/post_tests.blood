@@ -133,12 +133,11 @@ test "post: bloom flag emits pyramid programs/targets and skips strength 0" {
         else if op == OP_UPLOAD { i += (c + 3u32).to_u64() >> 2u64 }
         else if op == OP_PROGRAM_DEF { i += 1u64 }
     }
-    assert mut_prog == 7u32
+    assert mut_prog == 8u32
     assert mut_t_bh == 1u32
     assert mut_bh_w == 321u32
-    // 12 bloom passes (bright, 4 down, 2 separable wide, 4 up, composite)
-    // + 1 output pass (the scene draw is OP_DRAW).
-    assert mut_draws == 13u32
+    // 12 bloom passes (bright, 4 down, 2 separable wide, 4 up, fused composite+output).
+    assert mut_draws == 12u32
 
     // Strength 0 skips the twelve bloom passes but keeps targets/programs.
     let (sf2, si2, ev2, out2) = post_test_state()
@@ -195,9 +194,73 @@ test "post: SSAO flag emits its program, ping-pong targets and depth pass" {
         else if op == OP_UPLOAD { i += (c + 3u32).to_u64() >> 2u64 }
         else if op == OP_PROGRAM_DEF { i += 1u64 }
     }
-    assert mut_prog == 6u32
-    assert mut_draws == 3u32
+    assert mut_prog == 7u32
+    // SSAO + fused SSAO apply/output (scene draw is OP_DRAW).
+    assert mut_draws == 2u32
     assert mut_ping == 2u32
+}
+
+test "post: SSAO uses fewer depth taps and a 5-tap bilateral apply" {
+    provide { std.sys.Host } {
+        let glsl = cherry3d.host.web.gl.GLSL_WEB_POST_SSAO
+        assert glsl.contains("const int STEPS = 4;")
+        let apply = cherry3d.host.web.gl.GLSL_WEB_POST_SSAO_APPLY
+        assert apply.contains("for (int k = 0; k < 5; k++)")
+        let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
+        let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+        assert wgsl.contains("let d0 = tanX * cb + tanY * sb;")
+        assert wgsl.contains("let d1 = tanY * cb - tanX * sb;")
+        assert wgsl.contains("horizon = horizon / f32(2);")
+        assert wgsl.contains("(occ / 4.0)")
+        assert wgsl.contains("for (var k = 0; k < 5; k++)")
+        assert wgsl.contains("sample_depth_s(")
+    }
+}
+
+test "post: SSAO horizon normalization matches each backend step count" {
+    provide { std.sys.Host } {
+        let glsl = cherry3d.host.web.gl.GLSL_WEB_POST_SSAO
+        assert glsl.contains("horizon /= 4.0")
+        let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
+        let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+        assert wgsl.contains("horizon = horizon / f32(2);")
+        assert wgsl.contains("(occ / 4.0)")
+    }
+}
+
+test "post: bloom uses bilinear 3x3/13-tap reads and 2-read up/composite" {
+    provide { std.sys.Host } {
+        let down = cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_DOWN
+        assert down.contains("const float oa = 1.182425;")
+        let wide = cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_DOWN_WIDE
+        assert wide.contains("0.13340673")
+        let up = cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_UP
+        assert up.contains("texture(bmap, (vec2(o) + 0.5) / ds)")
+        let comp = cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_COMP
+        assert comp.contains("texture(nmap, (vec2(o) + 0.5) / ds)")
+        let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
+        let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+        assert wgsl.contains("0.13340673")
+        assert wgsl.contains("sample_gl(t0, (vec2f(o) + 0.5) / ds)")
+        assert wgsl.contains("sample_gl(t1, (vec2f(o) + 0.5) / ds)")
+        assert wgsl.contains("base + up * 0.85")
+    }
+}
+
+test "post: FXAA reuses its center sample and DoF uses fewer disk taps" {
+    provide { std.sys.Host } {
+        let fxaa = cherry3d.host.web.gl.GLSL_WEB_POST_FXAA
+        assert fxaa.contains("l.mc")
+        assert fxaa.contains("finalBlend > 0.0 ? sample_tex(fuv)")
+        let dof = cherry3d.host.web.gl.GLSL_WEB_POST_DOF
+        assert dof.contains("2.39996323")
+        assert !dof.contains("for (int gy = -4")
+        let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
+        let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+        assert wgsl.contains("l.mc")
+        assert wgsl.contains("2.39996323")
+        assert !wgsl.contains("for (var gy = -4")
+    }
 }
 
 test "post: FXAA flag emits its program and one extra full-screen pass" {
@@ -225,8 +288,9 @@ test "post: FXAA flag emits its program and one extra full-screen pass" {
         else if op == OP_UPLOAD { i += (c + 3u32).to_u64() >> 2u64 }
         else if op == OP_PROGRAM_DEF { i += 1u64 }
     }
-    assert mut_prog == 3u32
-    assert mut_draws == 2u32
+    assert mut_prog == 4u32
+    // FXAA + output fused into one canvas pass.
+    assert mut_draws == 1u32
 }
 
 test "post: TAA jitter is deterministic, changes per frame and stays off without flag" {
@@ -247,6 +311,40 @@ test "post: TAA jitter is deterministic, changes per frame and stays off without
     assert c.z_axis.x != a.z_axis.x || c.z_axis.y != a.z_axis.y
     assert std.f32.abs(a.z_axis.x - proj.z_axis.x) <= 1.0f32 / 640.0f32
     assert std.f32.abs(a.z_axis.y - proj.z_axis.y) <= 1.0f32 / 360.0f32
+}
+
+test "post: moving TAA uses a 0.5 history floor" {
+    let (sf, si, ev, out) = post_test_state()
+    let mut_sf = sf
+    let mut_si = si
+    let mut_ev = ev
+    let mut_out = out
+    mut_si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_TAA
+    mut_sf[F_POST_TAA_BLEND] = 0.1f32
+    state_camera(mut mut_sf, 0.0f32, 0.0f32, 4.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let _ = build_frame(mut mut_sf, mut mut_si, mut mut_ev, mut mut_out)
+    state_camera(mut mut_sf, 0.2f32, 0.0f32, 4.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let _ = build_frame(mut mut_sf, mut mut_si, mut mut_ev, mut mut_out)
+    let words = mut_out[CMD_WORDS].to_u64()
+    let in_taa = false
+    let blend = -1.0f32
+    let i = 8u64
+    while i < words {
+        let op = mut_out[i]
+        let a = mut_out[i + 1u64]
+        let c = mut_out[i + 3u64]
+        i += 5u64
+        if op == OP_PROGRAM && a == P_TAA { in_taa = true }
+        if in_taa && blend < 0.0f32 && op == OP_UNIFORM_VEC4 && a == U_PBR_PARAMS {
+            blend = std.f32.from_bits(mut_out[i])
+        }
+        if op == OP_UNIFORM_MAT4 { i += 16u64 }
+        else if op == OP_UNIFORM_MAT3 { i += 12u64 }
+        else if op == OP_UNIFORM_VEC4 || op == OP_UNIFORM_VEC3 { i += 4u64 }
+        else if op == OP_UPLOAD { i += (c + 3u32).to_u64() >> 2u64 }
+        else if op == OP_PROGRAM_DEF { i += 1u64 }
+    }
+    assert blend == 0.5f32
 }
 
 test "post: TAA emits history targets and reprojects second frame" {
@@ -313,8 +411,8 @@ test "post: DOF flag emits its pass and combined pipeline orders every effect" {
         else if op == OP_UPLOAD { i += (c + 3u32).to_u64() >> 2u64 }
         else if op == OP_PROGRAM_DEF { i += 1u64 }
     }
-    assert mut_prog == 4u32
-    assert mut_draws == 3u32
+    assert mut_prog == 5u32
+    assert mut_draws == 2u32
 
     let (sf2, si2, ev2, out2) = post_test_state()
     let mut_sf2 = sf2
@@ -343,10 +441,10 @@ test "post: DOF flag emits its pass and combined pipeline orders every effect" {
         else if op == OP_UPLOAD { i2 += (c + 3u32).to_u64() >> 2u64 }
         else if op == OP_PROGRAM_DEF { i2 += 1u64 }
     }
-    // output, simple, bloom x5, ssao x2, normal x2, fxaa, taa, dof x2 = 15 program defs.
-    assert mut_prog2 == 15u32
-    // SSAO x2, DOF x2, TAA, bloom x12, FXAA, output = 19 full-screen passes.
-    assert mut_draws2 == 19u32
+    // output, simple, bloom x5, ssao x2, normal x2, fxaa, taa, dof x2, fxaa_out = 16 program defs.
+    assert mut_prog2 == 16u32
+    // SSAO x2, DOF x2, TAA, bloom x12, FXAA+output fused = 18 full-screen passes.
+    assert mut_draws2 == 18u32
     // scene, msaa, ping A/B, normal, dof half, bloom x11, TAA history x2 = 19 targets.
     assert mut_targets == 19u32
 }

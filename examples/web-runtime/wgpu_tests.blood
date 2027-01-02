@@ -216,37 +216,37 @@ test "web_runtime: webgpu draws the whole post chain natively" {
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
     assert wg_count(out.view_of(), WG_POST_TARGET) == 15u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 13u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 12u32
     // SSAO adds its normal pre-pass target and two effect passes.
     si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_MSAA | POST_FLAG_BLOOM | POST_FLAG_SSAO
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
     assert wg_count(out.view_of(), WG_POST_TARGET) == 16u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 15u32
-    // FXAA adds one full-resolution pass.
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 14u32
+    // FXAA adds one full-resolution pass (fused with output).
     si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_FXAA
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 2u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 1u32
     // TAA adds two history targets and the reprojection pass.
     si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_FXAA | POST_FLAG_TAA
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
     assert wg_count(out.view_of(), WG_POST_TARGET) == 5u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 3u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 2u32
     // DOF adds its half-resolution target and two passes.
     si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_DOF
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
     assert wg_count(out.view_of(), WG_POST_TARGET) == 4u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 3u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 2u32
     // The complete chain needs no GL commands and never declines for post.
     si[I_POST_FLAGS] = POST_FLAG_ALL | POST_FLAG_SSR
     assert WG_POST_SUPPORTED == POST_FLAG_ALL | POST_FLAG_SSR
     assert wgpu_unsupported(si.view_of()) == 0u32
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 19u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 18u32
     assert wg_count(out.view_of(), WG_SSR_DRAW) == 1u32
     assert wg_count(out.view_of(), OP_GPU) == 0u32
     // No post flag or KHR_materials_* bit declines WebGPU any more.
@@ -587,6 +587,76 @@ test "web_runtime: webgpu simple shadow follows store instance casters" {
         if c.0 == WG_PIPELINE && c.1 == WG_SHADER_MESH_SHADOW { deleted += 1u32 }
     }
     assert deleted == 0u32
+}
+
+test "web_runtime: webgpu default directional shadow pass is cached" {
+    provide { web_runtime.Codec.Fake, std.sys.Host } {
+        let bytes = std.sys.Fs.read("pkg/cherry3d/loaders/gltf/corpus/multi_primitives.glb") ?? return
+        let sf = Vec.filled<f32>(SF_LEN, 0.0f32)
+        let si = Vec.filled<u32>(SI_LEN, 0u32)
+        let ev = Vec.filled<u32>(EV_LEN, 0u32)
+        let out = Vec.filled<u32>(CMD_LEN, 0u32)
+        let df = Vec.filled<f32>(DF_LEN, 0.0f32)
+        let du = Vec.filled<u32>(DU_LEN, 0u32)
+        let db = Vec.filled<u8>(DB_LEN, 0u8)
+        state_init(mut sf, mut si, 512u32, 512u32)
+        gltf_init_shaders(mut si, mut db)
+        assert wgpu_select(mut si, BACKEND_WEBGPU) == BACKEND_WEBGPU
+        assert gltf_load(mut sf, mut si, mut df, mut du, mut db, bytes.view_of()) == 0u32
+        let _ = gltf_build_frame(mut sf, mut si, mut ev, mut out, mut df, du, mut db)
+        assert wg_count(out.view_of(), WG_SHADOW_PASS) == 1u32
+        // Same poses and light: the cached shadow map needs no pass.
+        let _ = gltf_build_frame(mut sf, mut si, mut ev, mut out, mut df, du, mut db)
+        assert wg_count(out.view_of(), WG_SHADOW_PASS) == 0u32
+        // A moved node redraws.
+        df[DF_NODE_BASE] = 0.25f32
+        let _ = gltf_build_frame(mut sf, mut si, mut ev, mut out, mut df, du, mut db)
+        assert wg_count(out.view_of(), WG_SHADOW_PASS) == 1u32
+    }
+}
+
+test "web_runtime: webgpu GLB normal prepass binds the material group" {
+    provide { web_runtime.Codec.Fake, std.sys.Host } {
+        let bytes = std.sys.Fs.read("pkg/cherry3d/loaders/gltf/corpus/multi_primitives.glb") ?? return
+        let sf = Vec.filled<f32>(SF_LEN, 0.0f32)
+        let si = Vec.filled<u32>(SI_LEN, 0u32)
+        let ev = Vec.filled<u32>(EV_LEN, 0u32)
+        let out = Vec.filled<u32>(CMD_LEN, 0u32)
+        let df = Vec.filled<f32>(DF_LEN, 0.0f32)
+        let du = Vec.filled<u32>(DU_LEN, 0u32)
+        let db = Vec.filled<u8>(DB_LEN, 0u8)
+        state_init(mut sf, mut si, 512u32, 512u32)
+        gltf_init_shaders(mut si, mut db)
+        assert wgpu_select(mut si, BACKEND_WEBGPU) == BACKEND_WEBGPU
+        assert gltf_load(mut sf, mut si, mut df, mut du, mut db, bytes.view_of()) == 0u32
+        si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_SSAO
+        let _ = gltf_build_frame(mut sf, mut si, mut ev, mut out, mut df, du, mut db)
+        let of = out.view_of()
+        // The colour pass and the SSAO normal prepass both read materials.
+        assert wg_count(of, WG_MATERIAL) >= 4u32
+    }
+}
+
+test "web_runtime: webgpu bloom targets use rg11b10ufloat" {
+    let sf = Vec.filled<f32>(SF_LEN, 0.0f32)
+    let si = Vec.filled<u32>(SI_LEN, 0u32)
+    let ev = Vec.filled<u32>(EV_LEN, 0u32)
+    let out = Vec.filled<u32>(CMD_LEN, 0u32)
+    state_init(mut sf, mut si, 320u32, 180u32)
+    app_setup(mut sf, mut si)
+    assert wgpu_request(mut si, BACKEND_WEBGPU) == 0u32
+    si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_BLOOM
+    let _ = build_frame(mut sf, mut si, mut ev, mut out)
+    let bloom = 0u32
+    for c in wg_commands(out.view_of()) {
+        if c.0 == WG_POST_TARGET && (c.1 == T_BH || c.1 == T_BQ || c.1 == T_BE
+            || c.1 == T_B4 || c.1 == T_B5 || c.1 == T_B5H || c.1 == T_B5B
+            || c.1 == T_BU4 || c.1 == T_BU3 || c.1 == T_BQ2 || c.1 == T_BH2) {
+            assert (c.4 & 4u32) != 0u32
+            bloom += 1u32
+        }
+    }
+    assert bloom == 11u32
 }
 
 test "web_runtime: webgpu GLB frame defines materials once and draws shadow then colour" {

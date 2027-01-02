@@ -69,7 +69,16 @@ let SHARED = null, SHARED_P = null;
 
 async function createShared(sourcesP) {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  const device = await adapter?.requestDevice().catch(() => null);
+  if (!adapter) return null;
+  let rg11 = false;
+  let device = null;
+  if (adapter.features.has('rg11b10ufloat-renderable')) {
+    try {
+      device = await adapter.requestDevice({ requiredFeatures: ['rg11b10ufloat-renderable'] });
+      rg11 = true;
+    } catch {}
+  }
+  if (!device) device = await adapter.requestDevice().catch(() => null);
   if (!device) return null;
   const sources = await sourcesP;
   if (!Array.isArray(sources)) {
@@ -236,7 +245,7 @@ function makeGpu(shared) {
     postPipelines: new Map(), postGroups: new Map(), postTargets: new Map(),
     ssrGroups: new Map(), ssrPipelines: new Map(),
     partBuf: [null, null], partIndex: 0, partPipelines: new Map(), effects: {}, effectModules: {},
-    groups: {},
+    groups: {}, rg11,
   };
   const own = object => (gpu.owned.add(object), object);
   gpu.buffer = (size, usage) => own(device.createBuffer({ size, usage }));
@@ -724,7 +733,8 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
   // WGSL fragment entry point of each `P_WG_*` program, in post.blood order.
   const POST_FS = ['fs_output', 'fs_resolve_depth', 'fs_bloom_bright', 'fs_bloom_down',
     'fs_bloom_down_wide', 'fs_bloom_up', 'fs_bloom_comp', 'fs_ssao', 'fs_ssao_apply', 'fs_fxaa',
-    'fs_taa', 'fs_dof', 'fs_dof_comp', 'fs_ssr'];
+    'fs_taa', 'fs_dof', 'fs_dof_comp', 'fs_ssr',
+    'fs_ssao_apply_out', 'fs_fxaa_out', 'fs_bloom_comp_out', 'fs_dof_comp_out'];
   const postPipeline = (prog, targetFormat) => {
     const key = `${prog},${targetFormat}`;
     return gpu.postPipelines.get(key) || gpu.postPipelines.set(key, prog === 1
@@ -749,10 +759,11 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
       gpu.postGroups.clear();
     }
     const msaa = !!(flags & 1), depth = !!(flags & 2);
-    const t = { w, h, flags };
+    const fmt = (flags & 4) && gpu.rg11 ? 'rg11b10ufloat' : HDR;
+    const t = { w, h, flags, format: fmt };
     const fb = GPUTextureUsage.RENDER_ATTACHMENT;
     const tb = GPUTextureUsage.TEXTURE_BINDING;
-    t.color = gpu.texture({ size: [w, h], format: HDR, usage: fb | (msaa ? 0 : tb) });
+    t.color = gpu.texture({ size: [w, h], format: fmt, usage: fb | (msaa ? 0 : tb) });
     t.depth = depth ? gpu.texture({ size: [w, h], format: DEPTH, usage: fb | (msaa ? 0 : tb) }) : null;
     if (msaa) {
       t.msColor = gpu.texture({ size: [w, h], format: HDR, sampleCount: 4, usage: fb });
@@ -966,7 +977,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
           }
           return gpu.depth;
         })();
-        curFmt = target ? HDR : format;
+        curFmt = target ? (target.format || HDR) : format;
         postActive = !!target;
         passSamples = target?.msColor ? 4 : 1;
         passDepth = true;
@@ -982,13 +993,13 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
         }
       } else if (op === WG_POST_PASS) {
         const target = a ? gpu.postTargets.get(a) : null;
-        curFmt = target ? HDR : format;
+        curFmt = target ? (target.format || HDR) : format;
         passSamples = target?.msColor ? 4 : 1;
         passDepth = !!target?.depth;
         open({ colorAttachments: [{ view: target ? (target.msColor || target.color).createView()
           : context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store',
           clearValue: [fromBits(b), fromBits(c), fromBits(d), 1] }],
-        ...(target?.depth ? { depthStencilAttachment: depthAttachment(target.depth, 'discard') } : {}) });
+        ...(target?.depth ? { depthStencilAttachment: depthAttachment(target.depth, 'store') } : {}) });
       } else if (op === WG_POST_PIPELINE) {
         curProg = a;
       } else if (op === WG_POST_UNIFORM) {

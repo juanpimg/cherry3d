@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "generated": "2027-01-01T20:02:28.783Z",
-  "repo": "/home/jp/.cache/c3d-wt/flaky",
+  "generated": "2027-01-02T13:24:44.445Z",
+  "repo": "/home/jp/.cache/c3d-wt/fix-post",
   "threeVersion": "188",
   "environment": {
     "threeVersion": "188",
@@ -27,8 +27,9 @@
     "primary": "WebGL2: wall ms/frame con 1 sync GPU/batch; WebGPU: max(CPU, GPU timestamp-query) sin espera de cola",
     "cpu": "performance.now() alrededor de N frames sin sync interno",
     "gpu": "EXT_disjoint_timer_query_webgl2 / WebGPU timestamp-query",
-    "validity": "no válida si falla MAE<=2, píxeles no fondo, colores, animación, draws/triángulos iguales, getError/consola o resolución del temporizador",
-    "unsupported": "lo que un motor no soporta se publica como no soportado, no como victoria del otro"
+    "validity": "no válida si falla MAE<=2 (filas de paridad), píxeles no fondo, colores, animación, draws/triángulos iguales, getError/consola o resolución del temporizador",
+    "unsupported": "lo que un motor no soporta se publica como no soportado, no como victoria del otro",
+    "postQuality": "filas por efecto a 1920x1080: ms incremental sobre post_hdr_neutral medido en el mismo lote y fotograma completo; error frente a la misma referencia independiente (AO 128 rayos, halo gaussiano, disco radio 8, SSAA 8x8); gana el más rápido solo con error igual o menor (5 %)"
   },
   "neutralPbrReference": {
     "source": "bench/browser/exact-scene-fixture.js (Q16.16 CPU reference)",
@@ -4123,220 +4124,6 @@
       "fixFile": "pkg/cherry3d/host.web/gl/instanced.blood"
     },
     {
-      "id": "post@gl2",
-      "label": "post completo (SSAO+bloom+DoF+TAA+FXAA) · WebGL2",
-      "metric": "ms/frame",
-      "unit": "ms",
-      "primary": "wall (1 sync GPU/batch)",
-      "conditions": "post completo (SSAO+bloom+DoF+TAA+FXAA); 1920x1080; 5 cargas alternas × 240 frames; webgl2; three variante=default",
-      "threeVariant": "default",
-      "threeVariants": [
-        "default"
-      ],
-      "cherry": {
-        "median": 1.752,
-        "interval": [
-          1.752,
-          1.755
-        ],
-        "samples": [
-          1.749,
-          1.757,
-          1.752,
-          1.755,
-          1.752
-        ],
-        "wallMs": 1.752,
-        "cpuMs": 0.015,
-        "gpuMs": null,
-        "stability": {
-          "p95": 12.7,
-          "p99": 12.7,
-          "droppedFrames": 0
-        },
-        "garbageBytesPerFrame": -31245,
-        "jsHeapBytes": 14541594,
-        "gpuAllocBytes": null,
-        "info": {
-          "cherry": {
-            "draws": 21,
-            "triangles": 11223,
-            "fallback": 0,
-            "dropped": 0,
-            "wasmBytes": 70647808
-          },
-          "three": {
-            "draws": 2,
-            "triangles": 11204,
-            "geometries": 2,
-            "textures": 20,
-            "postPasses": 8
-          }
-        }
-      },
-      "three": {
-        "median": 1.223,
-        "interval": [
-          1.217,
-          1.223
-        ],
-        "samples": [
-          1.223,
-          1.215,
-          1.223,
-          1.217,
-          1.223
-        ],
-        "wallMs": 1.223,
-        "cpuMs": 0.123,
-        "gpuMs": 1.216,
-        "stability": {
-          "p95": 2.6,
-          "p99": 2.6,
-          "droppedFrames": 0
-        },
-        "garbageBytesPerFrame": -6002,
-        "jsHeapBytes": 18259665,
-        "gpuAllocBytes": null,
-        "info": {
-          "draws": 2,
-          "triangles": 11204,
-          "geometries": 2,
-          "textures": 20,
-          "postPasses": 8
-        }
-      },
-      "ratio": 0.698,
-      "verdict": "no válida",
-      "unsupported": null,
-      "setupError": null,
-      "validation": {
-        "mae": 57.2495,
-        "max": 142,
-        "exactRatio": 0.0004,
-        "resizeSizes": null,
-        "diffPixels": 2031642,
-        "darkBias": 964563,
-        "brightBias": 1067079,
-        "cherry": {
-          "background": [
-            63,
-            69,
-            85
-          ],
-          "nonBg": 1118647,
-          "nonBgPct": 53.947,
-          "distinctColors": 61,
-          "meanLum": 109.32,
-          "draws": 21,
-          "triangles": 11223,
-          "glError": 0,
-          "animDiff": null,
-          "animValid": null
-        },
-        "three": {
-          "background": [
-            13,
-            15,
-            23
-          ],
-          "nonBg": 1107551,
-          "nonBgPct": 53.412,
-          "distinctColors": 82,
-          "meanLum": 111.62,
-          "draws": 2,
-          "triangles": 11204,
-          "glError": 0,
-          "animDiff": null,
-          "animValid": null
-        },
-        "sameImage": false,
-        "valid": false,
-        "problems": [
-          "trabajo distinto: draws c=21 t=2, triángulos c=11223 t=11204",
-          "MAE=57.2495 > 2 (2031642 píxeles difieren >6; cherry más oscuro en 964563, más claro en 1067079; luminancia media c=109.32 t=111.62)"
-        ]
-      },
-      "invalidReasons": [
-        "trabajo distinto: draws c=21 t=2, triángulos c=11223 t=11204",
-        "MAE=57.2495 > 2 (2031642 píxeles difieren >6; cherry más oscuro en 964563, más claro en 1067079; luminancia media c=109.32 t=111.62)"
-      ],
-      "resourceCycle": null,
-      "cause": "algoritmos de post propios frente a los pases de r188",
-      "fixFile": "examples/web-runtime/post.blood"
-    },
-    {
-      "id": "post@wgpu",
-      "label": "post completo (SSAO+bloom+DoF+TAA+FXAA) · WebGPU",
-      "metric": "ms/frame",
-      "unit": "ms",
-      "primary": "max(CPU, GPU timestamp-query)",
-      "conditions": "post completo (SSAO+bloom+DoF+TAA+FXAA); 1920x1080; 5 cargas alternas × 240 frames; webgpu; three variante=default",
-      "threeVariant": "default",
-      "threeVariants": [
-        "default"
-      ],
-      "cherry": {
-        "median": 0.116,
-        "interval": [
-          0.108,
-          0.121
-        ],
-        "samples": [
-          0.126,
-          0.116,
-          0.121,
-          0.108,
-          0.095
-        ],
-        "wallMs": 0.17,
-        "cpuMs": 0.116,
-        "gpuMs": 0,
-        "stability": {
-          "p95": 0.2,
-          "p99": 0.2,
-          "droppedFrames": 0
-        },
-        "garbageBytesPerFrame": -29603,
-        "jsHeapBytes": 14558734,
-        "gpuAllocBytes": null,
-        "info": {
-          "cherry": {
-            "draws": 22,
-            "triangles": 16825,
-            "fallback": 0,
-            "dropped": 0,
-            "wasmBytes": 70647808
-          }
-        }
-      },
-      "three": {
-        "median": null,
-        "interval": [
-          null,
-          null
-        ],
-        "samples": [],
-        "wallMs": null,
-        "cpuMs": null,
-        "gpuMs": null,
-        "stability": null,
-        "garbageBytesPerFrame": null,
-        "jsHeapBytes": null,
-        "gpuAllocBytes": null,
-        "info": null
-      },
-      "ratio": null,
-      "verdict": "no soportado",
-      "unsupported": "three: three: EffectComposer (WebGL2) no compostea sobre WebGPURenderer en r188",
-      "setupError": null,
-      "validation": null,
-      "invalidReasons": null,
-      "resourceCycle": null,
-      "cause": "algoritmos de post propios frente a los pases de r188",
-      "fixFile": "examples/web-runtime/post.blood"
-    },
-    {
       "id": "lines@gl2",
       "label": "400 líneas de 6 px · WebGL2",
       "metric": "ms/frame",
@@ -7147,6 +6934,1820 @@
       "verdict": "empata",
       "cause": "carga GLB+HDR y compilación de shaders en el arranque",
       "fixFile": "js/web/load.js, examples/web-runtime/gltf_load.blood"
+    },
+    {
+      "id": "post_hdr_neutral@gl2",
+      "label": "post HDR + tonemap neutral + sRGB · WebGL2",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; wall (1 sync GPU/batch)",
+      "conditions": "post HDR + tonemap neutral + sRGB; 1920x1080; 5 cargas alternas × 240 frames; webgl2; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.084,
+        "interval": [
+          0.065,
+          0.154
+        ],
+        "samples": [
+          0.154,
+          0.065,
+          0.217,
+          0.084,
+          0.065
+        ],
+        "fullMs": 0.084,
+        "fullInterval": [
+          0.065,
+          0.154
+        ],
+        "baseMs": null,
+        "wallMs": 0.11,
+        "cpuMs": 0.032,
+        "gpuMs": 0.084,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 2,
+            "triangles": 15453,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 3,
+            "triangles": 30905,
+            "geometries": 2,
+            "textures": 11
+          }
+        }
+      },
+      "three": {
+        "median": 0.157,
+        "interval": [
+          0.118,
+          0.168
+        ],
+        "samples": [
+          0.168,
+          0.157,
+          0.175,
+          0.118,
+          0.097
+        ],
+        "fullMs": 0.157,
+        "fullInterval": [
+          0.118,
+          0.168
+        ],
+        "baseMs": null,
+        "wallMs": 0.306,
+        "cpuMs": 0.053,
+        "gpuMs": 0.157,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 3,
+          "triangles": 30905,
+          "geometries": 2,
+          "textures": 11
+        }
+      },
+      "ratio": 1.869,
+      "verdict": "empata",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": 0.4332,
+        "max": 175,
+        "exactRatio": 0.9242,
+        "resizeSizes": null,
+        "diffPixels": 57278,
+        "darkBias": 54170,
+        "brightBias": 3108,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 162556,
+          "nonBgPct": 7.839,
+          "distinctColors": 2733,
+          "meanLum": 7.03,
+          "draws": 2,
+          "triangles": 15453,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163040,
+          "nonBgPct": 7.863,
+          "distinctColors": 2664,
+          "meanLum": 7.4,
+          "draws": 3,
+          "triangles": 30905,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "sameImage": true,
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": null,
+      "errorMetric": "MAE entre motores",
+      "resourceCycle": null,
+      "cause": "cadena HDR base (target HalfFloat + output)",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_hdr_neutral@wgpu",
+      "label": "post HDR + tonemap neutral + sRGB · WebGPU",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; max(CPU, GPU timestamp-query)",
+      "conditions": "post HDR + tonemap neutral + sRGB; 1920x1080; 5 cargas alternas × 240 frames; webgpu; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.082,
+        "interval": [
+          0.082,
+          0.082
+        ],
+        "samples": [
+          0.082,
+          0.082,
+          0.081,
+          0.082,
+          0.082
+        ],
+        "fullMs": 0.082,
+        "fullInterval": [
+          0.082,
+          0.082
+        ],
+        "baseMs": null,
+        "wallMs": 0.9,
+        "cpuMs": 0.052,
+        "gpuMs": 0.082,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 3,
+            "triangles": 30905,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 2,
+            "triangles": 15453,
+            "geometries": 2,
+            "textures": 11
+          }
+        }
+      },
+      "three": {
+        "median": 0.076,
+        "interval": [
+          0.076,
+          0.076
+        ],
+        "samples": [
+          0.076,
+          0.076,
+          0.076,
+          0.075,
+          0.076
+        ],
+        "fullMs": 0.076,
+        "fullInterval": [
+          0.076,
+          0.076
+        ],
+        "baseMs": null,
+        "wallMs": 0.612,
+        "cpuMs": 0.156,
+        "gpuMs": 0.076,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 2,
+          "triangles": 15453,
+          "geometries": 2,
+          "textures": 11
+        }
+      },
+      "ratio": 0.927,
+      "verdict": "pierde",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": 0.433,
+        "max": 176,
+        "exactRatio": 0.9242,
+        "resizeSizes": null,
+        "diffPixels": 57088,
+        "darkBias": 53967,
+        "brightBias": 3121,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 162586,
+          "nonBgPct": 7.841,
+          "distinctColors": 2731,
+          "meanLum": 7.04,
+          "draws": 3,
+          "triangles": 30905,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163040,
+          "nonBgPct": 7.863,
+          "distinctColors": 2660,
+          "meanLum": 7.42,
+          "draws": 2,
+          "triangles": 15453,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "sameImage": true,
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": null,
+      "errorMetric": "MAE entre motores",
+      "resourceCycle": null,
+      "cause": "cadena HDR base (target HalfFloat + output)",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_fxaa@gl2",
+      "label": "post FXAA 3.11 · WebGL2",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; wall (1 sync GPU/batch)",
+      "conditions": "post FXAA 3.11; 1920x1080; 5 cargas alternas × 240 frames; webgl2; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.027,
+        "interval": [
+          -0.013,
+          0.083
+        ],
+        "samples": [
+          0.027,
+          0.084,
+          -0.013,
+          0.083,
+          -0.025
+        ],
+        "fullMs": 0.155,
+        "fullInterval": [
+          0.147,
+          0.155
+        ],
+        "baseMs": 0.148,
+        "wallMs": 0.354,
+        "cpuMs": 0.022,
+        "gpuMs": 0.155,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 2,
+            "triangles": 15453,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 4,
+            "triangles": 30906,
+            "geometries": 2,
+            "textures": 11
+          }
+        }
+      },
+      "three": {
+        "median": 0.083,
+        "interval": [
+          0.06,
+          0.092
+        ],
+        "samples": [
+          0.06,
+          0.083,
+          0.008,
+          0.114,
+          0.092
+        ],
+        "fullMs": 0.204,
+        "fullInterval": [
+          0.185,
+          0.204
+        ],
+        "baseMs": 0.121,
+        "wallMs": 0.229,
+        "cpuMs": 0.061,
+        "gpuMs": 0.204,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 4,
+          "triangles": 30906,
+          "geometries": 2,
+          "textures": 11
+        }
+      },
+      "ratio": 3.074,
+      "verdict": "empata",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": 0.4244,
+        "max": 169,
+        "exactRatio": 0.9235,
+        "resizeSizes": null,
+        "diffPixels": 57103,
+        "darkBias": 54131,
+        "brightBias": 2972,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163969,
+          "nonBgPct": 7.907,
+          "distinctColors": 2636,
+          "meanLum": 7.14,
+          "draws": 2,
+          "triangles": 15453,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 164445,
+          "nonBgPct": 7.93,
+          "distinctColors": 2597,
+          "meanLum": 7.51,
+          "draws": 4,
+          "triangles": 30906,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "sameImage": true,
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": null,
+      "errorMetric": "MAE entre motores",
+      "resourceCycle": null,
+      "cause": "FXAA 3.11: 9 taps + búsqueda de borde + subpíxel",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_fxaa@wgpu",
+      "label": "post FXAA 3.11 · WebGPU",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; max(CPU, GPU timestamp-query)",
+      "conditions": "post FXAA 3.11; 1920x1080; 5 cargas alternas × 240 frames; webgpu; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.081,
+        "interval": [
+          0.08,
+          0.09
+        ],
+        "samples": [
+          0.081,
+          0.09,
+          0.08,
+          0.193,
+          0.08
+        ],
+        "fullMs": 0.163,
+        "fullInterval": [
+          0.162,
+          0.223
+        ],
+        "baseMs": 0.082,
+        "wallMs": 0.674,
+        "cpuMs": 0.089,
+        "gpuMs": 0.163,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 3,
+            "triangles": 30905,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 2,
+            "triangles": 15453,
+            "geometries": 2,
+            "textures": 13
+          }
+        }
+      },
+      "three": {
+        "median": 0.166,
+        "interval": [
+          0.086,
+          0.186
+        ],
+        "samples": [
+          0.186,
+          0.086,
+          0.208,
+          0.006,
+          0.166
+        ],
+        "fullMs": 0.262,
+        "fullInterval": [
+          0.162,
+          0.305
+        ],
+        "baseMs": 0.139,
+        "wallMs": 0.87,
+        "cpuMs": 0.19,
+        "gpuMs": 0.262,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 2,
+          "triangles": 15453,
+          "geometries": 2,
+          "textures": 13
+        }
+      },
+      "ratio": 2.049,
+      "verdict": "empata",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": 0.4241,
+        "max": 169,
+        "exactRatio": 0.9234,
+        "resizeSizes": null,
+        "diffPixels": 56954,
+        "darkBias": 53952,
+        "brightBias": 3002,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163998,
+          "nonBgPct": 7.909,
+          "distinctColors": 2634,
+          "meanLum": 7.15,
+          "draws": 3,
+          "triangles": 30905,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 164445,
+          "nonBgPct": 7.93,
+          "distinctColors": 2591,
+          "meanLum": 7.52,
+          "draws": 2,
+          "triangles": 15453,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "sameImage": true,
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": null,
+      "errorMetric": "MAE entre motores",
+      "resourceCycle": null,
+      "cause": "FXAA 3.11: 9 taps + búsqueda de borde + subpíxel",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_bloom@gl2",
+      "label": "post bloom (calidad vs gaussiana) · WebGL2",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; wall (1 sync GPU/batch)",
+      "conditions": "post bloom (calidad vs gaussiana); 1920x1080; 5 cargas alternas × 240 frames; webgl2; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.195,
+        "interval": [
+          0.146,
+          0.228
+        ],
+        "samples": [
+          0.276,
+          0.228,
+          0.146,
+          0.144,
+          0.195
+        ],
+        "fullMs": 0.321,
+        "fullInterval": [
+          0.29,
+          0.38
+        ],
+        "baseMs": 0.103,
+        "wallMs": 0.28,
+        "cpuMs": 0.058,
+        "gpuMs": 0.321,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 13,
+            "triangles": 15464,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 16,
+            "triangles": 30918,
+            "geometries": 2,
+            "textures": 22
+          }
+        }
+      },
+      "three": {
+        "median": 0.431,
+        "interval": [
+          0.285,
+          0.507
+        ],
+        "samples": [
+          0.507,
+          0.431,
+          0.51,
+          0.285,
+          0.283
+        ],
+        "fullMs": 0.534,
+        "fullInterval": [
+          0.413,
+          0.673
+        ],
+        "baseMs": 0.128,
+        "wallMs": 0.706,
+        "cpuMs": 0.292,
+        "gpuMs": 0.534,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 16,
+          "triangles": 30918,
+          "geometries": 2,
+          "textures": 22
+        }
+      },
+      "ratio": 2.21,
+      "verdict": "gana",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": null,
+        "sameImage": false,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 942063,
+          "nonBgPct": 45.431,
+          "distinctColors": 1970,
+          "meanLum": 21.13,
+          "draws": 13,
+          "triangles": 15464,
+          "glError": 0
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 1302323,
+          "nonBgPct": 62.805,
+          "distinctColors": 1364,
+          "meanLum": 31.97,
+          "draws": 16,
+          "triangles": 30918,
+          "glError": 0
+        },
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": {
+        "metric": "MAE del halo vs gaussiana ajustada (1/4 res)",
+        "cherry": {
+          "error": 3.146,
+          "details": {
+            "sigma": 80,
+            "mae": 3.146,
+            "gain": 47.987,
+            "energy": 4.1,
+            "mean_r": 210.43
+          }
+        },
+        "three": {
+          "error": 4.958,
+          "details": {
+            "sigma": 80,
+            "mae": 4.958,
+            "gain": 117.92,
+            "energy": 9.185,
+            "mean_r": 209.15
+          }
+        }
+      },
+      "errorMetric": "MAE del halo vs gaussiana ajustada (1/4 res)",
+      "resourceCycle": null,
+      "cause": "pirámide bloom y lecturas por nivel",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_bloom@wgpu",
+      "label": "post bloom (calidad vs gaussiana) · WebGPU",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; max(CPU, GPU timestamp-query)",
+      "conditions": "post bloom (calidad vs gaussiana); 1920x1080; 5 cargas alternas × 240 frames; webgpu; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.087,
+        "interval": [
+          0.067,
+          0.157
+        ],
+        "samples": [
+          0.308,
+          0.087,
+          0.067,
+          0.157,
+          0.067
+        ],
+        "fullMs": 0.292,
+        "fullInterval": [
+          0.148,
+          0.35
+        ],
+        "baseMs": 0.082,
+        "wallMs": 1.434,
+        "cpuMs": 0.241,
+        "gpuMs": 0.292,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 14,
+            "triangles": 30916,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 14,
+            "triangles": 15465,
+            "geometries": 2,
+            "textures": 24
+          }
+        }
+      },
+      "three": {
+        "median": 0.533,
+        "interval": [
+          0.342,
+          0.546
+        ],
+        "samples": [
+          0.546,
+          0.139,
+          0.533,
+          0.342,
+          0.705
+        ],
+        "fullMs": 0.696,
+        "fullInterval": [
+          0.559,
+          0.778
+        ],
+        "baseMs": 0.163,
+        "wallMs": 2.317,
+        "cpuMs": 1.091,
+        "gpuMs": 0.696,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 14,
+          "triangles": 15465,
+          "geometries": 2,
+          "textures": 24
+        }
+      },
+      "ratio": 6.126,
+      "verdict": "no comparable",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": null,
+        "sameImage": false,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 926396,
+          "nonBgPct": 44.676,
+          "distinctColors": 2000,
+          "meanLum": 20.5,
+          "draws": 14,
+          "triangles": 30916,
+          "glError": 0
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 971175,
+          "nonBgPct": 46.835,
+          "distinctColors": 1943,
+          "meanLum": 19.59,
+          "draws": 14,
+          "triangles": 15465,
+          "glError": 0
+        },
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": {
+        "metric": "MAE del halo vs gaussiana ajustada (1/4 res)",
+        "cherry": {
+          "error": 3.057,
+          "details": {
+            "sigma": 80,
+            "mae": 3.057,
+            "gain": 46.102,
+            "energy": 3.933,
+            "mean_r": 209.33
+          }
+        },
+        "three": {
+          "error": 2.221,
+          "details": {
+            "sigma": 80,
+            "mae": 2.221,
+            "gain": 47.139,
+            "energy": 3.526,
+            "mean_r": 200.07
+          }
+        }
+      },
+      "errorMetric": "MAE del halo vs gaussiana ajustada (1/4 res)",
+      "resourceCycle": null,
+      "cause": "pirámide bloom y lecturas por nivel",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_dof@gl2",
+      "label": "post DoF (calidad vs disco radio 8) · WebGL2",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; wall (1 sync GPU/batch)",
+      "conditions": "post DoF (calidad vs disco radio 8); 1920x1080; 5 cargas alternas × 240 frames; webgl2; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.083,
+        "interval": [
+          0.08,
+          0.085
+        ],
+        "samples": [
+          0.067,
+          0.085,
+          0.085,
+          0.08,
+          0.083
+        ],
+        "fullMs": 0.146,
+        "fullInterval": [
+          0.145,
+          0.147
+        ],
+        "baseMs": 0.066,
+        "wallMs": 0.147,
+        "cpuMs": 0.022,
+        "gpuMs": 0.146,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 3,
+            "triangles": 15454,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 6,
+            "triangles": 61810,
+            "geometries": 2,
+            "textures": 12
+          }
+        }
+      },
+      "three": {
+        "median": 0.399,
+        "interval": [
+          0.398,
+          0.401
+        ],
+        "samples": [
+          0.383,
+          0.417,
+          0.398,
+          0.401,
+          0.399
+        ],
+        "fullMs": 0.483,
+        "fullInterval": [
+          0.483,
+          0.483
+        ],
+        "baseMs": 0.084,
+        "wallMs": 0.492,
+        "cpuMs": 0.082,
+        "gpuMs": 0.483,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 6,
+          "triangles": 61810,
+          "geometries": 2,
+          "textures": 12
+        }
+      },
+      "ratio": 4.807,
+      "verdict": "gana",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": null,
+        "sameImage": false,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 172868,
+          "nonBgPct": 8.337,
+          "distinctColors": 1999,
+          "meanLum": 7.94,
+          "draws": 3,
+          "triangles": 15454,
+          "glError": 0
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 176348,
+          "nonBgPct": 8.504,
+          "distinctColors": 2325,
+          "meanLum": 8.33,
+          "draws": 6,
+          "triangles": 61810,
+          "glError": 0
+        },
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": {
+        "metric": "MAE vs disco radio 8 sobre base común (píxeles afectados)",
+        "cherry": {
+          "error": 14.749,
+          "details": {
+            "mae": 14.749,
+            "affected_px": 145156
+          }
+        },
+        "three": {
+          "error": 14.688,
+          "details": {
+            "mae": 14.688,
+            "affected_px": 145156
+          }
+        }
+      },
+      "errorMetric": "MAE vs disco radio 8 sobre base común (píxeles afectados)",
+      "resourceCycle": null,
+      "cause": "gather de disco 9x9 en media resolución",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_dof@wgpu",
+      "label": "post DoF (calidad vs disco radio 8) · WebGPU",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; max(CPU, GPU timestamp-query)",
+      "conditions": "post DoF (calidad vs disco radio 8); 1920x1080; 5 cargas alternas × 240 frames; webgpu; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.088,
+        "interval": [
+          0.088,
+          0.103
+        ],
+        "samples": [
+          0.088,
+          0.103,
+          0.088,
+          0.147,
+          0.088
+        ],
+        "fullMs": 0.17,
+        "fullInterval": [
+          0.17,
+          0.201
+        ],
+        "baseMs": 0.082,
+        "wallMs": 0.519,
+        "cpuMs": 0.056,
+        "gpuMs": 0.17,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 4,
+            "triangles": 30906,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 11,
+            "triangles": 15462,
+            "geometries": 2,
+            "textures": 23
+          }
+        }
+      },
+      "three": {
+        "median": 0.622,
+        "interval": [
+          0.603,
+          0.622
+        ],
+        "samples": [
+          0.622,
+          0.596,
+          0.623,
+          0.603,
+          0.622
+        ],
+        "fullMs": 0.697,
+        "fullInterval": [
+          0.696,
+          0.697
+        ],
+        "baseMs": 0.075,
+        "wallMs": 1.342,
+        "cpuMs": 0.493,
+        "gpuMs": 0.697,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 11,
+          "triangles": 15462,
+          "geometries": 2,
+          "textures": 23
+        }
+      },
+      "ratio": 7.068,
+      "verdict": "gana",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": null,
+        "sameImage": false,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 172875,
+          "nonBgPct": 8.337,
+          "distinctColors": 1973,
+          "meanLum": 7.95,
+          "draws": 4,
+          "triangles": 30906,
+          "glError": 0
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 170056,
+          "nonBgPct": 8.201,
+          "distinctColors": 2298,
+          "meanLum": 8.72,
+          "draws": 11,
+          "triangles": 15462,
+          "glError": 0
+        },
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": {
+        "metric": "MAE vs disco radio 8 sobre base común (píxeles afectados)",
+        "cherry": {
+          "error": 14.493,
+          "details": {
+            "mae": 14.493,
+            "affected_px": 144678
+          }
+        },
+        "three": {
+          "error": 20.992,
+          "details": {
+            "mae": 20.992,
+            "affected_px": 144678
+          }
+        }
+      },
+      "errorMetric": "MAE vs disco radio 8 sobre base común (píxeles afectados)",
+      "resourceCycle": null,
+      "cause": "gather de disco 9x9 en media resolución",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_ao@gl2",
+      "label": "post AO (calidad vs 128 rayos) · WebGL2",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; wall (1 sync GPU/batch)",
+      "conditions": "post AO (calidad vs 128 rayos); 1920x1080; 5 cargas alternas × 240 frames; webgl2; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.153,
+        "interval": [
+          0.132,
+          0.234
+        ],
+        "samples": [
+          0.132,
+          0.234,
+          0.112,
+          0.284,
+          0.153
+        ],
+        "fullMs": 0.359,
+        "fullInterval": [
+          0.348,
+          0.385
+        ],
+        "baseMs": 0.196,
+        "wallMs": 0.392,
+        "cpuMs": 0.068,
+        "gpuMs": 0.359,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 4,
+            "triangles": 30906,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 8,
+            "triangles": 61812,
+            "geometries": 2,
+            "textures": 16
+          }
+        }
+      },
+      "three": {
+        "median": 0.288,
+        "interval": [
+          0.262,
+          0.363
+        ],
+        "samples": [
+          0.288,
+          0.262,
+          0.222,
+          0.383,
+          0.363
+        ],
+        "fullMs": 0.462,
+        "fullInterval": [
+          0.448,
+          0.483
+        ],
+        "baseMs": 0.16,
+        "wallMs": 0.53,
+        "cpuMs": 0.2,
+        "gpuMs": 0.462,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 8,
+          "triangles": 61812,
+          "geometries": 2,
+          "textures": 16
+        }
+      },
+      "ratio": 1.882,
+      "verdict": "gana",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": null,
+        "sameImage": false,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 162285,
+          "nonBgPct": 7.826,
+          "distinctColors": 2645,
+          "meanLum": 6.49,
+          "draws": 4,
+          "triangles": 30906,
+          "glError": 0
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163040,
+          "nonBgPct": 7.863,
+          "distinctColors": 2668,
+          "meanLum": 7.39,
+          "draws": 8,
+          "triangles": 61812,
+          "glError": 0
+        },
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": {
+        "metric": "affected_mae AO vs trazado 128 rayos",
+        "cherry": {
+          "error": 0.1097,
+          "details": {
+            "mae": 0.0078,
+            "rmse": 0.0375,
+            "affected_mae": 0.1097,
+            "affected_rmse": 0.1408,
+            "affected_px": 9213,
+            "mean_ao": 0.9885
+          }
+        },
+        "three": {
+          "error": 0.1674,
+          "details": {
+            "mae": 0.0061,
+            "rmse": 0.0436,
+            "affected_mae": 0.1674,
+            "affected_rmse": 0.2315,
+            "affected_px": 4590,
+            "mean_ao": 0.9996
+          }
+        },
+        "ref": {
+          "rays": 128,
+          "step": 4,
+          "grid": [
+            480,
+            270
+          ],
+          "mean_ao": 0.9937
+        }
+      },
+      "errorMetric": "affected_mae AO vs trazado 128 rayos",
+      "resourceCycle": null,
+      "cause": "SSAO/GTAO 8x6 taps full-res + apply 9 taps",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_ao@wgpu",
+      "label": "post AO (calidad vs 128 rayos) · WebGPU",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; max(CPU, GPU timestamp-query)",
+      "conditions": "post AO (calidad vs 128 rayos); 1920x1080; 5 cargas alternas × 240 frames; webgpu; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.823,
+        "interval": [
+          0.822,
+          0.831
+        ],
+        "samples": [
+          0.822,
+          0.831,
+          0.822,
+          0.831,
+          0.823
+        ],
+        "fullMs": 0.904,
+        "fullInterval": [
+          0.904,
+          0.904
+        ],
+        "baseMs": 0.082,
+        "wallMs": 1.847,
+        "cpuMs": 0.14,
+        "gpuMs": 0.904,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 5,
+            "triangles": 46358,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 4,
+            "triangles": 30906,
+            "geometries": 2,
+            "textures": 17
+          }
+        }
+      },
+      "three": {
+        "median": 0.222,
+        "interval": [
+          0.188,
+          0.592
+        ],
+        "samples": [
+          0.592,
+          0.137,
+          0.619,
+          0.222,
+          0.188
+        ],
+        "fullMs": 0.44,
+        "fullInterval": [
+          0.285,
+          0.66
+        ],
+        "baseMs": 0.069,
+        "wallMs": 1.494,
+        "cpuMs": 0.492,
+        "gpuMs": 0.44,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 4,
+          "triangles": 30906,
+          "geometries": 2,
+          "textures": 17
+        }
+      },
+      "ratio": 0.27,
+      "verdict": "pierde",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": null,
+        "sameImage": false,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 162296,
+          "nonBgPct": 7.827,
+          "distinctColors": 2454,
+          "meanLum": 6.43,
+          "draws": 5,
+          "triangles": 46358,
+          "glError": 0
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163013,
+          "nonBgPct": 7.861,
+          "distinctColors": 2675,
+          "meanLum": 7.28,
+          "draws": 4,
+          "triangles": 30906,
+          "glError": 0
+        },
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": {
+        "metric": "affected_mae AO vs trazado 128 rayos",
+        "cherry": {
+          "error": 0.1492,
+          "details": {
+            "mae": 0.0115,
+            "rmse": 0.0475,
+            "affected_mae": 0.1492,
+            "affected_rmse": 0.171,
+            "affected_px": 10023,
+            "mean_ao": 0.9867
+          }
+        },
+        "three": {
+          "error": 0.089,
+          "details": {
+            "mae": 0.0033,
+            "rmse": 0.0234,
+            "affected_mae": 0.089,
+            "affected_rmse": 0.123,
+            "affected_px": 4668,
+            "mean_ao": 0.9969
+          }
+        },
+        "ref": {
+          "rays": 128,
+          "step": 4,
+          "grid": [
+            480,
+            270
+          ],
+          "mean_ao": 0.9937
+        }
+      },
+      "errorMetric": "affected_mae AO vs trazado 128 rayos",
+      "resourceCycle": null,
+      "cause": "SSAO/GTAO 8x6 taps full-res + apply 9 taps",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_taa_static@gl2",
+      "label": "post TAA estático 32 frames · WebGL2",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; wall (1 sync GPU/batch)",
+      "conditions": "post TAA estático 32 frames; 1920x1080; 5 cargas alternas × 240 frames; webgl2; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.083,
+        "interval": [
+          0.073,
+          0.088
+        ],
+        "samples": [
+          0.059,
+          0.073,
+          0.083,
+          0.088,
+          0.091
+        ],
+        "fullMs": 0.15,
+        "fullInterval": [
+          0.142,
+          0.15
+        ],
+        "baseMs": 0.063,
+        "wallMs": 0.152,
+        "cpuMs": 0.02,
+        "gpuMs": 0.15,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 3,
+            "triangles": 15454,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 9,
+            "triangles": 61813,
+            "geometries": 2,
+            "textures": 12
+          }
+        }
+      },
+      "three": {
+        "median": 0.219,
+        "interval": [
+          0.218,
+          0.22
+        ],
+        "samples": [
+          0.22,
+          0.244,
+          0.218,
+          0.218,
+          0.219
+        ],
+        "fullMs": 0.301,
+        "fullInterval": [
+          0.3,
+          0.303
+        ],
+        "baseMs": 0.082,
+        "wallMs": 0.309,
+        "cpuMs": 0.108,
+        "gpuMs": 0.301,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 9,
+          "triangles": 61813,
+          "geometries": 2,
+          "textures": 12
+        }
+      },
+      "ratio": 2.639,
+      "verdict": "gana",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": null,
+        "sameImage": false,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163537,
+          "nonBgPct": 7.887,
+          "distinctColors": 2657,
+          "meanLum": 7.12,
+          "draws": 3,
+          "triangles": 15454,
+          "glError": 0
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163920,
+          "nonBgPct": 7.905,
+          "distinctColors": 2588,
+          "meanLum": 7.51,
+          "draws": 5,
+          "triangles": 30907,
+          "glError": 0
+        },
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": {
+        "metric": "edge_rmse vs SSAA 8x8 propia (común como detalle)",
+        "cherry": {
+          "error": 4.404,
+          "details": {
+            "own": {
+              "mae": 0.036,
+              "rmse": 0.911,
+              "edge_mae": 0.685,
+              "edge_rmse": 4.404
+            },
+            "common": {
+              "mae": 0.458,
+              "rmse": 2.621,
+              "edge_mae": 6.517,
+              "edge_rmse": 10.946
+            }
+          }
+        },
+        "three": {
+          "error": 4.671,
+          "details": {
+            "own": {
+              "mae": 0.046,
+              "rmse": 0.959,
+              "edge_mae": 1.017,
+              "edge_rmse": 4.671
+            },
+            "common": {
+              "mae": 0.046,
+              "rmse": 0.959,
+              "edge_mae": 1.017,
+              "edge_rmse": 4.671
+            }
+          }
+        }
+      },
+      "errorMetric": "edge_rmse vs SSAA 8x8 propia (común como detalle)",
+      "resourceCycle": null,
+      "cause": "jitter, ponderación e historial TAA",
+      "fixFile": "examples/web-runtime/post.blood"
+    },
+    {
+      "id": "post_taa_static@wgpu",
+      "label": "post TAA estático 32 frames · WebGPU",
+      "metric": "ms/frame incremental",
+      "unit": "ms",
+      "primary": "incremental sobre post_hdr_neutral; max(CPU, GPU timestamp-query)",
+      "conditions": "post TAA estático 32 frames; 1920x1080; 5 cargas alternas × 240 frames; webgpu; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": null,
+      "cherry": {
+        "median": 0.1,
+        "interval": [
+          0.089,
+          0.101
+        ],
+        "samples": [
+          0.101,
+          0.089,
+          0.101,
+          0.086,
+          0.1
+        ],
+        "fullMs": 0.183,
+        "fullInterval": [
+          0.182,
+          0.183
+        ],
+        "baseMs": 0.082,
+        "wallMs": 0.541,
+        "cpuMs": 0.053,
+        "gpuMs": 0.183,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 4,
+            "triangles": 30906,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 81854464,
+            "post": true
+          },
+          "three": {
+            "draws": 4,
+            "triangles": 30906,
+            "geometries": 2,
+            "textures": 19
+          }
+        }
+      },
+      "three": {
+        "median": 0.254,
+        "interval": [
+          0.254,
+          0.261
+        ],
+        "samples": [
+          0.254,
+          0.261,
+          0.254,
+          0.261,
+          0.254
+        ],
+        "fullMs": 0.329,
+        "fullInterval": [
+          0.329,
+          0.33
+        ],
+        "baseMs": 0.075,
+        "wallMs": 0.871,
+        "cpuMs": 0.24,
+        "gpuMs": 0.329,
+        "stability": null,
+        "garbageBytesPerFrame": null,
+        "jsHeapBytes": null,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 4,
+          "triangles": 30906,
+          "geometries": 2,
+          "textures": 19
+        }
+      },
+      "ratio": 2.54,
+      "verdict": "gana",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": null,
+        "sameImage": false,
+        "cherry": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163562,
+          "nonBgPct": 7.888,
+          "distinctColors": 2642,
+          "meanLum": 7.13,
+          "draws": 4,
+          "triangles": 30906,
+          "glError": 0
+        },
+        "three": {
+          "background": [
+            0,
+            0,
+            0
+          ],
+          "nonBg": 163919,
+          "nonBgPct": 7.905,
+          "distinctColors": 2536,
+          "meanLum": 7.46,
+          "draws": 4,
+          "triangles": 30906,
+          "glError": 0
+        },
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "quality": {
+        "metric": "edge_rmse vs SSAA 8x8 propia (común como detalle)",
+        "cherry": {
+          "error": 4.406,
+          "details": {
+            "own": {
+              "mae": 0.036,
+              "rmse": 0.911,
+              "edge_mae": 0.686,
+              "edge_rmse": 4.406
+            },
+            "common": {
+              "mae": 0.458,
+              "rmse": 2.622,
+              "edge_mae": 6.523,
+              "edge_rmse": 10.961
+            }
+          }
+        },
+        "three": {
+          "error": 5.426,
+          "details": {
+            "own": {
+              "mae": 0.09,
+              "rmse": 1.116,
+              "edge_mae": 1.938,
+              "edge_rmse": 5.426
+            },
+            "common": {
+              "mae": 0.09,
+              "rmse": 1.116,
+              "edge_mae": 1.938,
+              "edge_rmse": 5.426
+            }
+          }
+        }
+      },
+      "errorMetric": "edge_rmse vs SSAA 8x8 propia (común como detalle)",
+      "resourceCycle": null,
+      "cause": "jitter, ponderación e historial TAA",
+      "fixFile": "examples/web-runtime/post.blood"
     }
   ]
 }
