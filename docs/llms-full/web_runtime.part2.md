@@ -215,6 +215,11 @@ Removes `count` store meshes starting at `start`; returns 1 ok.
 
 Sets the per-instance RGBA colour of store mesh `id`; returns 1 ok.
 
+### `pub fn sdk_store_set_matrices(mut si: [u32], start: u32, words: [f32]) -> u32`
+
+Sets consecutive store matrices from `start`, 16 column-major words each,
+opening the store once for the whole batch; returns how many were written.
+
 ### `pub fn sdk_store_set_matrix(mut sf: [f32], mut si: [u32], id: u32, m0: f32, m1: f32, m2: f32, m3: f32, m4: f32, m5: f32, m6: f32, m7: f32, m8: f32, m9: f32, m10: f32, m11: f32, m12: f32, m13: f32, m14: f32, m15: f32) -> u32`
 
 Places store mesh `id` with the 16 column-major matrix words; returns 1 ok.
