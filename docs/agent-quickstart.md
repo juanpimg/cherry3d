@@ -20,6 +20,9 @@ es un nombre de hito, no una release publicada. Demo:
 5. Incluye un servidor MCP de vídeo v2 (`python3 tools/mcp/cherry3d_mcp.py`)
    para crear, previsualizar, renderizar y verificar vídeos por tu cuenta.
 
+Si solo vas a **usar** cherry3d en una página web, lee
+[`js/web/AI.md`](../js/web/AI.md) y nada más.
+
 ## Contexto mínimo (presupuesto de lectura)
 
 | Orden | Fichero | Tamaño | Para qué |
