@@ -568,3 +568,51 @@ test "web_runtime: light texture is cached while camera and lights are unchanged
         sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
     assert si[I_LIGHT_TEX_DIRTY] == 1u32
 }
+
+test "web_runtime: light cache reacts to a shadow slot change" {
+    let sf = Vec.filled<f32>(SF_LEN, 0.0f32)
+    let si = Vec.filled<u32>(SI_LEN, 0u32)
+    let df = Vec.filled<f32>(DF_LEN, 0.0f32)
+    let out = Vec.filled<u32>(CMD_LEN, 0u32)
+    state_init(mut sf, mut si, 256u32, 256u32)
+    light_state_init(mut si)
+    sf[F_CAM_DIST] = 3.0f32
+    sf[F_FOV] = 0.9f32
+    sf[F_ASPECT] = 1.0f32
+    sf[F_NEAR] = 0.1f32
+    sf[F_FAR] = 100.0f32
+    light_set(mut df, mut si, [0.0f32, 0.0f32, 2.0f32], [0.0f32, 0.0f32, 1.0f32],
+        [1.0f32, 1.0f32, 1.0f32], 8.0f32, 1.0f32, 0.62f32, 0.81f32)
+    light_set(mut df, mut si, [1.0f32, 0.0f32, 2.0f32], [0.0f32, 0.0f32, 1.0f32],
+        [1.0f32, 1.0f32, 1.0f32], 8.0f32, 1.0f32, 0.62f32, 0.81f32)
+    df[DF_LIGHT_STATE + 14u64] = 1.0f32
+    let pose = cherry3d.controls.Orbit.pose(orbit_from_state(sf))
+    let view = math.Mat4.look_at_rh(pose.position, pose.target,
+        math.Vec3.new(0.0f32, 1.0f32, 0.0f32))
+    let _ = lights_shadow_prepare(mut sf, mut si, mut df, view, 1.0f32)
+    assert si[I_LIGHT_SPOTS] == 1u32
+    let _ = lights_prepare(mut df, mut si, view, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 1u32
+    let _ = lights_prepare(mut df, mut si, view, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 0u32
+    // The second spot gains shadow slot 1.
+    df[DF_LIGHT_STATE + 16u64 + 14u64] = 1.0f32
+    let _ = lights_shadow_prepare(mut sf, mut si, mut df, view, 1.0f32)
+    assert si[I_LIGHT_SPOTS] == 2u32
+    let _ = lights_prepare(mut df, mut si, view, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 1u32
+    let _ = lights_prepare(mut df, mut si, view, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 0u32
+    // The first spot stops casting: the second moves into slot 0.
+    df[DF_LIGHT_STATE + 14u64] = -1.0f32
+    let _ = lights_shadow_prepare(mut sf, mut si, mut df, view, 1.0f32)
+    assert si[I_LIGHT_SPOTS] == 1u32
+    assert df[DF_LIGHT_STATE + 16u64 + 15u64] == 0.0f32
+    let _ = lights_prepare(mut df, mut si, view, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 1u32
+}

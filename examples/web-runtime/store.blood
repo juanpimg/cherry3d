@@ -401,7 +401,7 @@ pub fn MeshStore.remove_range(mut s: MeshStore, start: u64, count: u64) -> u64 {
         id += 1u64
     }
     let records = Vec.filled<u8>(keep * STORE_RECORD, 0u8)
-    let boxes = Vec.filled<f32>(keep * 6u64, 0.0f32)
+    let boxes = Vec.filled<f32>(keep * STORE_BOX, 0.0f32)
     let out = 0u64
     let old = 0u64
     while old < n {
@@ -409,8 +409,8 @@ pub fn MeshStore.remove_range(mut s: MeshStore, start: u64, count: u64) -> u64 {
             let slot = s.slot_of[old].to_u64()
             records.copy_from_slice(out * STORE_RECORD, s.records, slot * STORE_RECORD, STORE_RECORD)
             let b = 0u64
-            while b < 6u64 {
-                boxes[out * 6u64 + b] = s.boxes[slot * 6u64 + b]
+            while b < STORE_BOX {
+                boxes[out * STORE_BOX + b] = s.boxes[slot * STORE_BOX + b]
                 b += 1u64
             }
             out += 1u64
@@ -445,7 +445,20 @@ pub fn MeshStore.remove_range(mut s: MeshStore, start: u64, count: u64) -> u64 {
         k += 1u64
     }
     s.records = records
+    s.ptr_stale = true
     s.boxes = boxes
+    s.state_ver += 1u64
+    s.mask_valid = false
+    s.glass_valid = false
+    s.glass_prev.clear()
+    s.glass_steps.clear()
+    s.glass_run_sigs.clear()
+    let c = 0u64
+    while c < s.chunks.len() {
+        s.chunks[c].dirty = 0u64
+        s.chunks[c].changed = true
+        c += 1u64
+    }
     s.moved.clear()
     s.stale = true
     s.retie = true
@@ -472,12 +485,20 @@ pub fn MeshStore.set_color(mut s: MeshStore, id: u32, rgba: [f32; 4]) -> u32 {
     let slot = s.slot_of[i].to_u64()
     store_put4(mut s.records, slot * STORE_RECORD + 48u64,
         rgba[0u64], rgba[1u64], rgba[2u64], rgba[3u64])
+    s.state_ver += 1u64
+    s.mask_valid = false
+    s.glass_valid = false
+    s.glass_prev.clear()
+    s.glass_steps.clear()
+    s.glass_run_sigs.clear()
+    s.ptr_stale = true
     if (old_alpha < 0.999f32) != (rgba[3u64] < 0.999f32) {
         s.stale = true
         s.retie = true
     } else if !s.stale && slot < s.chunk_of.len() {
         let c = s.chunk_of[slot].to_u64()
         s.chunks[c].changed = true
+        s.chunks[c].dirty = s.chunks[c].dirty | (1u64 << (slot - s.chunks[c].start))
     }
     1u32
 }
