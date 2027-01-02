@@ -92,15 +92,6 @@ needs { std.sys.Fs } fails { cherry3d.loaders.gltf.GltfError } {
     std.bytes.load_u32_le(b, rel)
 }
 
-/// Little-endian `f32` at BIN-relative offset `at`.
-fn win_f32(fd: std.os.Fd, mut w: Win, at: u64) -> f32
-needs { std.sys.Fs } fails { cherry3d.loaders.gltf.GltfError } {
-    win_load(fd, mut w, at, 4u64)?
-    let rel = at - w.start
-    let b = w.bytes.view_of()
-    std.f32.from_bits(std.bytes.load_u32_le(b, rel))
-}
-
 /// Reads a dense (non-sparse) float accessor in contiguous blocks of the
 /// window, calling `win_load` once per resident run instead of once per float.
 fn win_read_floats_dense(fd: std.os.Fd, mut w: Win, s: cherry3d.loaders.gltf.Span,

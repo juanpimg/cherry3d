@@ -12,8 +12,6 @@ const VERSION: u32 = 1u32
 const SF_LEN: u64 = 12288u64
 /// Length in u32 words of the state integer slice.
 const SI_LEN: u64 = 16384u64
-/// Length in u32 words of the raw event slice.
-const EV_LEN: u64 = 2048u64
 /// Length in u32 words of the GL command output slice.
 const CMD_LEN: u64 = 262144u64
 /// Classic per-mesh capacity; extra meshes go to the store.
@@ -128,8 +126,6 @@ const I_FRAME: u64 = 2u64
 const I_CANVAS_W: u64 = 3u64
 /// Drawing buffer height in device pixels.
 const I_CANVAS_H: u64 = 4u64
-/// Number of raw events pending.
-const I_EV_COUNT: u64 = 5u64
 /// Number of meshes in the scene.
 const I_MESH_COUNT: u64 = 6u64
 /// Number of materials in the scene.
@@ -146,8 +142,6 @@ const I_GL_CULL: u64 = 11u64
 const I_GL_PROGRAM: u64 = 12u64
 /// Cached bound VAO key.
 const I_GL_VAO: u64 = 13u64
-/// Flag selecting the imports command path for benchmarking.
-const I_USE_IMPORTS: u64 = 14u64
 /// Number of gl.drawElements calls in the last frame.
 const I_DRAW_CALLS: u64 = 15u64
 /// Result of the last click pick, or u32.MAX on a miss.
@@ -191,8 +185,6 @@ const CMD_WORDS: u64 = 1u64
 const CMD_DRAWS: u64 = 2u64
 /// Opaque draw count in the command buffer header.
 const CMD_OPAQUE: u64 = 3u64
-/// Header word: `WG_NO_*` decline reasons (0 = drawn).
-const CMD_FALLBACK: u64 = 4u64
 /// Header word: a command did not fit the output buffer.
 const CMD_DROPPED: u64 = 5u64
 /// Header word: meshes rejected since last frame (`C3D_MESH_*`, 0 = none).
@@ -244,16 +236,8 @@ const CMD_HEADER: u64 = 5u64
 /// Header word: command capacity (0 = `OUT_DRAWS`).
 const CMD_CAP: u64 = 7u64
 
-/// Word index of the mesh id inside a draw record.
-const D_MESH_ID: u64 = 29u64
-/// Word index of the blend flag inside a draw record.
-const D_BLEND: u64 = 30u64
-/// Word index of the normal matrix inside a draw record.
-const D_NORMAL: u64 = 16u64
 /// Base of the packed draw records in the command output.
 const OUT_DRAWS: u64 = 131072u64
-/// Number of opaque draws in the command header.
-const OUT_OPAQUE_COUNT: u64 = CMD_OPAQUE
 /// f32 words per draw record.
 const DRAW_STRIDE: u64 = 32u64
 
@@ -392,18 +376,4 @@ fn material_set_rgba(mat: u32, mut si: [u32], rgba: [f32]) -> u32 {
     v[o + 3u64] = rgba[3u64]
     std.hot.box_put<Vec<f32>>(h, move v)
     1u32
-}
-
-/// Sets ambient, directional direction and directional colour.
-fn state_set_lights(mut sf: [f32], ambient: [f32], light_dir: [f32], light_color: [f32]) {
-    sf[F_AMB_R] = ambient[0u64]; sf[F_AMB_G] = ambient[1u64]; sf[F_AMB_B] = ambient[2u64]
-    sf[F_LDIR_X] = light_dir[0u64]; sf[F_LDIR_Y] = light_dir[1u64]; sf[F_LDIR_Z] = light_dir[2u64]
-    sf[F_LCOL_R] = light_color[0u64]; sf[F_LCOL_G] = light_color[1u64]; sf[F_LCOL_B] = light_color[2u64]
-}
-
-/// Sets the clear colour.
-fn state_set_clear(mut sf: [f32], rgb: [f32]) {
-    sf[F_CLEAR_R] = rgb[0u64]
-    sf[F_CLEAR_G] = rgb[1u64]
-    sf[F_CLEAR_B] = rgb[2u64]
 }
