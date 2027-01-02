@@ -27,6 +27,27 @@ fn float_at(out: [u32], index: u32, field: u64) -> f32 {
 
 // TDD: the ABI, geometry, frame and pick contracts of the web runtime.
 
+test "web_runtime: runtime I_* si words do not overlap at runtime" {
+    let words = [
+        I_STORE_LO, I_STORE_HI, I_STORE_MAGIC, I_STORE_VISIBLE,
+        I_CROWD_N, I_CROWD_FLAGS, I_CROWD_BUILT, I_CROWD_GEOM, I_CROWD_MAT,
+        I_GLTF_ANIM_END, I_CROWD_PHASE, I_CROWD_PALETTES,
+        I_SKIN_ACTIVE, I_SKIN_ERROR, I_SKIN_PAL_MATS, I_SKIN_DRAW_MATS,
+        I_SKIN_DB_BASE, I_SKIN_LIGHT_ROWS, I_SKIN_SHADOW_ROWS,
+        I_SKIN_SHADOW_MATS, I_SKIN_COLOR_MATS, I_DF_TO_DB_WORD,
+        I_WG_MAX_BONES, I_SKIN_TEX_BASE, I_SKIN_TOTAL_ROWS,
+    ]
+    let i = 0u64
+    while i < words.len() {
+        let j = i + 1u64
+        while j < words.len() {
+            assert words[i] != words[j]
+            j += 1u64
+        }
+        i += 1u64
+    }
+}
+
 test "web_runtime: state init sets defaults and validates magic" {
     let sf = Vec.filled<f32>(SF_LEN, 0.0f32)
     let si = Vec.filled<u32>(SI_LEN, 0u32)
