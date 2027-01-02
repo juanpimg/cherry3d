@@ -151,6 +151,10 @@ export interface Cherry3D {
   disposeMaterial(id: number): void;
   light(spec?: LightSpec): void;
   pointLight(spec?: PointLightSpec): number;
+  /** Changes only the given fields of the light returned by `pointLight`. */
+  updatePointLight(id: number, spec: PointLightSpec): void;
+  /** Removes a light; the ids of the others stay valid. */
+  removePointLight(id: number): void;
   camera: Camera;
   /** Stress scene in the MeshStore; changing n reuses resources, 0 clears it. */
   crowd(count: number, flags?: number): void;
