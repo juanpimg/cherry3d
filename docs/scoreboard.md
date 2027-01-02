@@ -1,5 +1,8 @@
 # Marcador reproducible: cherry3d vs three.js r188
 
+> **Aviso (2027-01-02): estas cifras son anteriores a los últimos cambios y no son fiables.** Una auditoría encontró comparaciones que no eran equivalentes (arranque, postproceso, personajes animados, selección y transparencias). El marcador está pendiente de repetirse. Fallo conocido: la multitud GLB con pose propia por instancia no dibuja con luces, sombras o GI (ni sin ellas en WebGPU).
+
+
 Generado por `node js/web/test/scoreboard.mjs`. 2027-01-02T13:24:44.445Z.
 
 Entorno: Google Chrome 159.0.8154.112, 12th Gen Intel(R) Core(TM) i7-12700H, three.js r188, 1920×1080, 5 cargas, 240 frames/muestra, ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2, OpenGL ES 3.2), timer WebGL2 sí, WebGPU nvidia/lovelace, timestamp-query sí, memoria precisa sí, GC explícito sí.
