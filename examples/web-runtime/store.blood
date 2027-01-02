@@ -43,6 +43,8 @@ pub const I_STORE_HI: u64 = 8291u64
 pub const I_STORE_MAGIC: u64 = 8292u64
 /// `si` word: meshes of the store drawn in the last frame.
 pub const I_STORE_VISIBLE: u64 = 8295u64
+/// `si` word: 1 when the cached record pointer must be refreshed.
+pub const I_STORE_PTR_STALE: u64 = 8296u64
 
 @derive(Copy)
 struct StoreGroup {
@@ -225,6 +227,7 @@ pub fn store_open(mut si: [u32]) -> MeshStore {
         si[I_STORE_LO] = (h & 0xFFFFFFFFu64).to_u32()
         si[I_STORE_HI] = (h >> 32u64).to_u32()
         si[I_STORE_MAGIC] = MAGIC
+        si[I_STORE_PTR_STALE] = 1u32
     }
     std.hot.box_take<MeshStore>(store_handle(si))
 }

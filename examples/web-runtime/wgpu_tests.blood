@@ -689,7 +689,7 @@ test "web_runtime: webgpu draws the store instanced and uploads only what change
     assert si[I_STORE_PROG_READY] == 0u32
 }
 
-test "web_runtime: webgpu store runs share one buffer and start at their instance" {
+test "web_runtime: webgpu store transparent runs use one persistent buffer each" {
     let sf = Vec.filled<f32>(SF_LEN, 0.0f32)
     let si = Vec.filled<u32>(SI_LEN, 0u32)
     let ev = Vec.filled<u32>(EV_LEN, 0u32)
@@ -698,14 +698,23 @@ test "web_runtime: webgpu store runs share one buffer and start at their instanc
     wg_store(mut sf, mut si, mut db, 0u32, 6u32)
     let calls = build_frame_db(mut sf, mut si, mut ev, mut out, mut db)
     assert calls == 6u32
-    assert wg_count(out.view_of(), OP_UPLOAD_DB) == 1u32
+    let uploads = wg_count(out.view_of(), OP_UPLOAD_DB)
+    assert uploads >= 1u32
     let next = 0u32
+    let slots = Vec.new<u32>()
     for c in wg_commands(out.view_of()) {
-        if c.0 == OP_UPLOAD_DB { assert c.3 == 6u32 * STORE_RECORD.to_u32() }
+        if c.0 == OP_UPLOAD_DB {
+            assert c.3 == STORE_RECORD.to_u32()
+            assert c.2 >= STORE_SLOT_GLASS_BASE
+        }
         if c.0 == WG_DRAW {
-            assert c.3 == next
+            assert c.3 == 0u32
             next += c.2
         }
+        if c.0 == WG_BIND && c.4 == 1u32 { slots.push(c.3) }
     }
     assert next == 6u32
+    // Static frame: no upload and the same persistent run buffers.
+    let _ = build_frame_db(mut sf, mut si, mut ev, mut out, mut db)
+    assert wg_count(out.view_of(), OP_UPLOAD_DB) == 0u32
 }

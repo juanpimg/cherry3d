@@ -705,6 +705,11 @@ export async function createScene(canvas, options = {}) {
     },
   };
 
+  let resizeObserver = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => { canvas._k = 1; canvas._rk = 1; });
+    resizeObserver.observe(canvas);
+  }
   let raf = 0, lastSeq = si()[I_PICK_SEQ], shiftSeq = si()[I_STORE_SHIFT_SEQ];
   let animate = options.animate, onPick = options.onPick;
   function pollShift() {
@@ -790,6 +795,7 @@ export async function createScene(canvas, options = {}) {
       if (disposed) return;
       disposed = true;
       app.pause();
+      resizeObserver?.disconnect();
       bridge.dispose();
     },
     whenReady: () => bridge.whenReady?.() ?? Promise.resolve(),

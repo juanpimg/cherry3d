@@ -950,7 +950,9 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
           gpu.cullGroup = null;
           gpu.groups = {};
         }
-        device.queue.writeBuffer(gpu.storeRecords, d, memory, state.db + 4 * a, b);
+        const direct = (a >>> 31) !== 0;
+        device.queue.writeBuffer(gpu.storeRecords, d, memory,
+          direct ? (a & 0x7FFFFFFF) : state.db + 4 * a, b);
       } else if (op === WG_GPU_SETUP) {
         const gcount = b, slots = c, chunks = d;
         growCull(slots, chunks, gcount);
@@ -1165,9 +1167,17 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
   let warned = false, reported = false, lost = false, disposed = false, next = null, switching = null,
     bridge = null, primLoad = Promise.resolve();
   // The canvas follows its CSS size, never its own backing store, up to MAX_EDGE.
+  let resizeDirty = true;
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => { resizeDirty = true; }).observe(canvas);
+  }
   const resize = () => {
+    const key = canvas.getAttribute('style');
+    if (!resizeDirty && key === canvas._rk) return;
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
     if (!cw || !ch) return;
+    resizeDirty = false;
+    canvas._rk = key;
     const scale = Math.min(window.devicePixelRatio || 1, MAX_EDGE / Math.max(cw, ch));
     const w = Math.round(cw * scale), h = Math.round(ch * scale);
     if (canvas.width === w && canvas.height === h) return;

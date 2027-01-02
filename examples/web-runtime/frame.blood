@@ -314,8 +314,10 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
                 depths.push(trans[t].depth)
                 t += 1u64
             }
+            let ver_before = store.layout_ver
             let made = store_plan(mut store, sf, si, mut db, store_staging(si), false, frustum,
                 view, depths.view_of())
+            if store.layout_ver != ver_before { si[I_STORE_PTR_STALE] = 1u32 }
             let visible = 0u32
             let b = 0u64
             while b < made.opaque.len() {
