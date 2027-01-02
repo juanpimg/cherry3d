@@ -611,6 +611,7 @@ test "web_runtime store: direct uploads read records and group dirty ranges" {
     assert (ups[0u64].0 >> 4u32) == (slot1 * STORE_RECORD).to_u32()
     assert ups[0u64].2 == 64u32
     assert ups[0u64].3 == (ptr + slot1 * STORE_RECORD).to_u32()
+    assert (ups[0u64].0 & 3u32) == 1u32
 
     // Two adjacent slots move: their dirty ranges merge into one upload.
     let s = store_open(mut rig.si)
