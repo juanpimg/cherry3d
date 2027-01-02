@@ -15,7 +15,7 @@
 
 Contexto local: [pkg/cherry3d/host.web/gl/AGENTS.md](../../pkg/cherry3d/host.web/gl/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 129 items en 14 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 130 items en 15 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `pkg/cherry3d/host.web/gl/batch.blood`
 
@@ -74,6 +74,16 @@ What one WebGL2 frame did, as the benchmark reports it.
 - `draw_calls`: Draw calls issued.
 - `triangles`: Triangles submitted.
 - `finished`: True when the host finished the frame before the clock stopped.
+
+## `pkg/cherry3d/host.web/gl/ibl.blood`
+
+### `pub const GLSL_WEB_IBL_SRC: str`
+
+GLSL ES 3.00 sources of the GPU HDR environment pipeline (equirectangular
+to cube, GGX/VNDF prefilter mip chain, cosine irradiance and BRDF LUT).
+The vertex and fragment sources are packed with a separator; the WebGL2
+bridge compiles them only when an HDR environment is loaded and falls back
+to the deterministic CPU path when float render targets are unavailable.
 
 ## `pkg/cherry3d/host.web/gl/instanced.blood`
 

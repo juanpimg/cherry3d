@@ -15,7 +15,7 @@
 
 Contexto local: [examples/web-runtime/AGENTS.md](../../examples/web-runtime/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 664 items en 35 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 671 items en 35 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `examples/web-runtime/abi.blood`
 
@@ -1021,6 +1021,26 @@ u32 words per skin joint table entry.
 
 Byte offset of the prefiltered cubemap mip chain in `db`.
 
+### `pub const I_ENV_EQ_H: u64`
+
+Height in pixels of the decoded equirectangular HDR image.
+
+### `pub const I_ENV_EQ_OFF: u64`
+
+Byte offset of the decoded equirectangular f32 pixels for the GPU IBL path.
+
+### `pub const I_ENV_EQ_W: u64`
+
+Width in pixels of the decoded equirectangular HDR image.
+
+### `pub const I_ENV_GLSL_LEN: u64`
+
+Byte length of the packed GLSL IBL shader sources.
+
+### `pub const I_ENV_GLSL_OFF: u64`
+
+Byte offset of the packed GLSL IBL shader sources in `db`.
+
 ### `pub const I_ENV_LEVELS: u64`
 
 Number of cubemap mip levels.
@@ -1413,6 +1433,13 @@ node world matrices and skin palette matrices.
 
 ## `examples/web-runtime/gltf_env.blood`
 
+### `pub fn gltf_env_prepare(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32`
+
+Decodes an HDR environment and stages its equirectangular f32 pixels plus
+the packed GLSL IBL sources in `db` for the GPU path. The CPU path remains
+`gltf_load_env` (deterministic reference and fallback). Returns 0 or a C3D
+code (60..62, 72 when `db` must grow).
+
 ### `pub fn gltf_load_env(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32`
 
 Loads and prefilter an HDR environment; returns 0 or a C3D code (60..62, 80).
@@ -1457,6 +1484,11 @@ Replays `draw_calls` commands from `out` through the `ProbeGl` imports.
 ### `pub fn main() -> u8`
 
 Entry point required by the package.
+
+### `pub fn sdk_env_prepare(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32`
+
+Decodes an HDR environment and stages equirect pixels and GLSL IBL sources
+for the GPU path; returns 0 or a numeric C3D code (72 to grow `db`).
 
 ### `pub fn sdk_frame(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32], mut df: [f32], du: [u32], mut db: [u8], time_s: f32) -> u32 needs { ProbeGl }`
 
@@ -2360,121 +2392,5 @@ Takes the store out of its handle, creating an empty one on first use.
 
 Appends a store mesh of `geometry_id`/`material_id` at matrix `m0..m15`
 (column-major, same order as the classic `matrix` property).
-
-## `examples/web-runtime/store_frame.blood`
-
-### `pub const I_STORE_PROG_READY: u64`
-
-`si` word: bit mask of the instanced programs already defined.
-
-### `pub const I_STORE_SH_BASE: u64`
-
-`si` base of the instanced shader `(offset, length)` pairs in `db`.
-
-### `pub const OP_UPLOAD_DB: u32`
-
-Opcode: upload `db` bytes into a buffer slot (JS `bufferData`).
-
-### `pub const P_INST: u32`
-
-Program id of the instanced direct shader.
-
-### `pub const P_INST_LINEAR: u32`
-
-Program id of the instanced linear shader (post-processing scene pass).
-
-### `pub const P_INST_LIT: u32`
-
-Punctual-lit instanced program (display-referred).
-
-### `pub const P_INST_LIT_LINEAR: u32`
-
-Punctual-lit instanced program for linear HDR post-processing input.
-
-### `pub const P_INST_NORMAL: u32`
-
-Program id of the instanced view-normal shader (SSAO pass).
-
-### `pub const STORE_MAX_RUNS: u64`
-
-Ordered transparent runs per pass before they are merged by geometry.
-
-### `pub const STORE_SLOT_BASE: u32`
-
-First buffer slot of the per-geometry instance buffers.
-
-### `pub const STORE_SLOT_GLASS: u32`
-
-Buffer slot shared by the transparent runs.
-
-### `pub const STORE_SLOT_TIED: u32`
-
-Buffer slot shared by the runs that keep their order.
-
-### `pub const STORE_TIED_RUNS: u64`
-
-Runs that keep the insertion order before the rest is drawn by geometry: a
-run takes 15 words and the normal pass repeats it.
-
-### `pub struct StoreBatch`
-
-One instanced batch: `count` records at byte `off` of `db`, which only
-have to be uploaded when `fresh`.
-
-**Miembros:**
-
-- `geom`: 
-- `off`: 
-- `count`: 
-- `fresh`: 
-
-### `pub struct StorePlan`
-
-What the store draws this frame.
-
-**Miembros:**
-
-- `opaque`: 
-- `glass`: 
-- `runs`: 
-- `tied`: Order sensitive opaque meshes: runs of equal geometry in id order.
-
-### `pub enum StoreStep`
-
-One step of the transparent pass: a classic draw, or a store run.
-
-**Miembros:**
-
-- `Classic`: 
-- `Run`: 
-
-### `pub fn store_calls(plan: StorePlan) -> u64`
-
-Draw calls of the store in this plan.
-
-### `pub fn store_emit_batch(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, batch: StoreBatch, slot: u32, upload: bool) -> u64`
-
-Uploads `batch` into `slot` when `upload`, then draws it.
-
-### `pub fn store_init_shaders(mut si: [u32], mut db: [u8])`
-
-Copies the instanced GLSL sources into `db` after the earlier shaders.
-
-### `pub fn store_lights(mut out: [u32], p: u64, sf: [f32], vp: math.Mat4) -> u64`
-
-Sets the camera and light uniforms of the selected instanced program.
-
-### `pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u64, gltf: bool, frustum: cherry3d.render.Frustum, view: math.Mat4, classic_depths: [f32]) -> StorePlan`
-
-Culls the store into `db` from `stage`; `gltf` plans GLB instances.
-
-### `pub fn store_program(mut si: [u32], mut out: [u32], p: u64, prog: u32) -> u64`
-
-Selects instanced program `prog` (defines it on first use); `vs`, `fs`
-are `(offset, length)` in `db`.
-
-### `pub fn store_visible_lazy(s: MeshStore, frustum: cherry3d.render.Frustum) -> u32`
-
-Visible count for GPU-driven frames, without gathering instances.
 
 Continúa en [web_runtime.part2.md](web_runtime.part2.md).
