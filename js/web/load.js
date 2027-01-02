@@ -12,6 +12,12 @@ const modules = [];
 let seenLoad = false;
 
 const keep = p => (p.catch(() => {}), p);
+// A wrong URL used to reach the decoder as "invalid GLB" or "invalid HDR".
+const download = async url => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`cherry3d: could not load ${url}: HTTP ${response.status}`);
+    return response;
+};
 // Streams a wasm module with compileStreaming and falls back to compile()
 // from the same Response (no second fetch) when streaming is unavailable.
 const compile = async url => {
@@ -29,12 +35,12 @@ const compile = async url => {
 export function preload(wasmUrl, envUrl, glbUrl) {
     const pre = { workers: keep(import(new URL("workers.js", wasmUrl).href)) };
     if (envUrl) {
-        pre.env = keep(fetch(envUrl));
+        pre.env = keep(download(envUrl));
         if (!globalThis.__cherry3dNoGpuIbl)
             pre.ibl = keep(import(new URL("ibl.js", wasmUrl).href));
     }
     if (glbUrl) {
-        pre.glb = keep(fetch(glbUrl));
+        pre.glb = keep(download(glbUrl));
         pre.glbData = keep(readGlb(pre.glb, text => {
             pre.json = text;
             if (/KHR_draco_mesh_compression|KHR_texture_basisu|image\/ktx2|"images"\s*:\s*\[/.test(text)) {

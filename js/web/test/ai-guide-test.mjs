@@ -56,6 +56,7 @@ const mistakes = [
   ['material object', "const app = await createScene(canvas); app.mesh({ material: { color: 'red' } });", 'app.material'],
   ['color assignment', "const app = await createScene(canvas); app.mesh().color = '#fff';", 'setColor'],
   ['scene.add', 'const app = await createScene(canvas); app.scene.add(1);', 'already add'],
+  ['wrong model URL', "await createScene(canvas, { gltf: '/missing.glb' });", 'could not load'],
   ['empty scene', 'await createScene(canvas);', 'nothing is visible'],
   ['mesh behind the camera', 'const app = await createScene(canvas); app.mesh(); app.mesh({ position: [4, 3, 7] });',
     'behind the camera'],
