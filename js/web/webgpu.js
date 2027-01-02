@@ -1167,18 +1167,20 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
   let warned = false, reported = false, lost = false, disposed = false, next = null, switching = null,
     bridge = null, primLoad = Promise.resolve();
   // The canvas follows its CSS size, never its own backing store, up to MAX_EDGE.
-  let resizeDirty = true;
+  let resizeDirty = true, resizeObserver = null;
   if (typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(() => { resizeDirty = true; }).observe(canvas);
+    resizeObserver = new ResizeObserver(() => { resizeDirty = true; });
+    resizeObserver.observe(canvas);
   }
   const resize = () => {
-    const key = canvas.getAttribute('style');
+    const dpr = window.devicePixelRatio || 1;
+    const key = `${canvas.getAttribute('style')}|${dpr}`;
     if (!resizeDirty && key === canvas._rk) return;
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
     if (!cw || !ch) return;
     resizeDirty = false;
     canvas._rk = key;
-    const scale = Math.min(window.devicePixelRatio || 1, MAX_EDGE / Math.max(cw, ch));
+    const scale = Math.min(dpr, MAX_EDGE / Math.max(cw, ch));
     const w = Math.round(cw * scale), h = Math.round(ch * scale);
     if (canvas.width === w && canvas.height === h) return;
     canvas.width = w; canvas.height = h;
@@ -1266,6 +1268,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
   // Releases everything of this backend; the wasm state stays.
   const stop = () => {
     disposed = true;
+    resizeObserver?.disconnect();
     cancelAnimationFrame(raf);
     for (const [type, fn] of listeners) canvas.removeEventListener(type, fn);
     for (const object of gpu.owned) object.destroy();
