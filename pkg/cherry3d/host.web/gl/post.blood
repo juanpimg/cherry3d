@@ -338,11 +338,13 @@ vec4 sample_tex(vec2 uv) { return textureLod(bmap, uv, 0.0); }
 float lum(vec2 uv) { return dot(sample_tex(uv).rgb, vec3(0.3, 0.59, 0.11)); }
 struct LuminanceData {
     float m, n, e, s, w, ne, nw, se, sw, highest, lowest, contrast;
+    vec3 mc;
 };
 LuminanceData sample_neighborhood(vec2 uv) {
     vec2 tx = pp.xy;
     LuminanceData l;
-    l.m = lum(uv);
+    l.mc = sample_tex(uv).rgb;
+    l.m = dot(l.mc, vec3(0.3, 0.59, 0.11));
     l.n = lum(uv + vec2(0.0, tx.y));
     l.e = lum(uv + vec2(tx.x, 0.0));
     l.s = lum(uv - vec2(0.0, tx.y));
@@ -370,7 +372,7 @@ void main() {
     vec2 texSize = pp.xy;
     LuminanceData l = sample_neighborhood(uv);
     if (l.contrast < max(CONTRAST_THRESHOLD, RELATIVE_THRESHOLD * l.highest)) {
-        out_color = sample_tex(uv);
+        out_color = vec4(l.mc, 1.0);
         return;
     }
     float horizontal = abs(l.n + l.s - 2.0 * l.m) * 2.0
@@ -441,7 +443,7 @@ void main() {
     vec2 fuv = uv;
     if (isHorizontal) fuv.y += pixelStep * finalBlend;
     else fuv.x += pixelStep * finalBlend;
-    out_color = sample_tex(fuv);
+    out_color = finalBlend > 0.0 ? sample_tex(fuv) : vec4(l.mc, 1.0);
 }
 """
 
@@ -563,14 +565,25 @@ void main() {
     vec2 stepUv = 2.0 / fullRes;
     vec3 acc = vec3(0.0);
     float cnt = 0.0;
-    for (int gy = -4; gy <= 4; gy++)
-        for (int gx = -4; gx <= 4; gx++) {
-            float r2 = float(gx * gx + gy * gy);
-            if (r2 <= float(r * r) + 0.25) {
-                acc += texture(bmap, clamp(centerUv + vec2(float(gx), float(gy)) * stepUv, 0.0, 1.0)).rgb;
-                cnt += 1.0;
-            }
+    if (r == 1) {
+        acc = texture(bmap, centerUv).rgb
+            + texture(bmap, clamp(centerUv + vec2(stepUv.x, 0.0), 0.0, 1.0)).rgb
+            + texture(bmap, clamp(centerUv - vec2(stepUv.x, 0.0), 0.0, 1.0)).rgb
+            + texture(bmap, clamp(centerUv + vec2(0.0, stepUv.y), 0.0, 1.0)).rgb
+            + texture(bmap, clamp(centerUv - vec2(0.0, stepUv.y), 0.0, 1.0)).rgb;
+        cnt = 5.0;
+    } else {
+        int n = r == 2 ? 11 : (r == 3 ? 17 : 25);
+        for (int i = 0; i < 25; i++) {
+            if (i >= n) break;
+            float fi = float(i);
+            float rad = sqrt((fi + 0.5) / float(n)) * float(r);
+            float ang = fi * 2.39996323;
+            vec2 off = vec2(cos(ang), sin(ang)) * rad;
+            acc += texture(bmap, clamp(centerUv + off * stepUv, 0.0, 1.0)).rgb;
+            cnt += 1.0;
         }
+    }
     out_color = vec4(acc / max(cnt, 1.0), 1.0);
 }
 """

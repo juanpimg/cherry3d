@@ -241,6 +241,22 @@ test "post: bloom uses bilinear 3x3/13-tap reads and 2-read up/composite" {
     }
 }
 
+test "post: FXAA reuses its center sample and DoF uses fewer disk taps" {
+    provide { std.sys.Host } {
+        let fxaa = cherry3d.host.web.gl.GLSL_WEB_POST_FXAA
+        assert fxaa.contains("l.mc")
+        assert fxaa.contains("finalBlend > 0.0 ? sample_tex(fuv)")
+        let dof = cherry3d.host.web.gl.GLSL_WEB_POST_DOF
+        assert dof.contains("2.39996323")
+        assert !dof.contains("for (int gy = -4")
+        let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
+        let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+        assert wgsl.contains("l.mc")
+        assert wgsl.contains("2.39996323")
+        assert !wgsl.contains("for (var gy = -4")
+    }
+}
+
 test "post: FXAA flag emits its program and one extra full-screen pass" {
     let (sf, si, ev, out) = post_test_state()
     let mut_sf = sf

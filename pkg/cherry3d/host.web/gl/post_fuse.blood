@@ -130,11 +130,13 @@ vec4 sample_tex(vec2 uv) { return textureLod(bmap, uv, 0.0); }
 float lum(vec2 uv) { return dot(sample_tex(uv).rgb, vec3(0.3, 0.59, 0.11)); }
 struct LuminanceData {
     float m, n, e, s, w, ne, nw, se, sw, highest, lowest, contrast;
+    vec3 mc;
 };
 LuminanceData sample_neighborhood(vec2 uv) {
     vec2 tx = pp.xy;
     LuminanceData l;
-    l.m = lum(uv);
+    l.mc = sample_tex(uv).rgb;
+    l.m = dot(l.mc, vec3(0.3, 0.59, 0.11));
     l.n = lum(uv + vec2(0.0, tx.y));
     l.e = lum(uv + vec2(tx.x, 0.0));
     l.s = lum(uv - vec2(0.0, tx.y));
@@ -162,7 +164,7 @@ void main() {
     vec2 texSize = pp.xy;
     LuminanceData l = sample_neighborhood(uv);
     if (l.contrast < max(CONTRAST_THRESHOLD, RELATIVE_THRESHOLD * l.highest)) {
-        out_color = vec4(post_out(sample_tex(uv).rgb, em), 1.0);
+        out_color = vec4(post_out(l.mc, em), 1.0);
         return;
     }
     float horizontal = abs(l.n + l.s - 2.0 * l.m) * 2.0
@@ -233,7 +235,8 @@ void main() {
     vec2 fuv = uv;
     if (isHorizontal) fuv.y += pixelStep * finalBlend;
     else fuv.x += pixelStep * finalBlend;
-    out_color = vec4(post_out(sample_tex(fuv).rgb, em), 1.0);
+    vec3 oc = finalBlend > 0.0 ? sample_tex(fuv).rgb : l.mc;
+    out_color = vec4(post_out(oc, em), 1.0);
 }
 """
 

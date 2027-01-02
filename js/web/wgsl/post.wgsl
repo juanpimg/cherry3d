@@ -205,14 +205,24 @@ fn dof_lin(z: f32) -> f32 {
     let stepUv = 2.0 / fullRes;
     var acc = vec3f(0.0);
     var cnt = 0.0;
-    for (var gy = -4; gy <= 4; gy++) {
-        for (var gx = -4; gx <= 4; gx++) {
-            let r2 = f32(gx * gx + gy * gy);
-            if (r2 <= f32(r * r) + 0.25) {
-                acc += sample_gl(t0, clamp(centerUv + vec2f(f32(gx), f32(gy)) * stepUv,
-                    vec2f(0.0), vec2f(1.0))).rgb;
-                cnt += 1.0;
-            }
+    if (r == 1) {
+        acc = sample_gl(t0, centerUv).rgb
+            + sample_gl(t0, clamp(centerUv + vec2f(stepUv.x, 0.0), vec2f(0.0), vec2f(1.0))).rgb
+            + sample_gl(t0, clamp(centerUv - vec2f(stepUv.x, 0.0), vec2f(0.0), vec2f(1.0))).rgb
+            + sample_gl(t0, clamp(centerUv + vec2f(0.0, stepUv.y), vec2f(0.0), vec2f(1.0))).rgb
+            + sample_gl(t0, clamp(centerUv - vec2f(0.0, stepUv.y), vec2f(0.0), vec2f(1.0))).rgb;
+        cnt = 5.0;
+    } else {
+        let n = select(select(25, 17, r == 3), 11, r == 2);
+        for (var i = 0; i < 25; i++) {
+            if (i >= n) { break; }
+            let fi = f32(i);
+            let rad = sqrt((fi + 0.5) / f32(n)) * f32(r);
+            let ang = fi * 2.39996323;
+            let off = vec2f(cos(ang), sin(ang)) * rad;
+            acc += sample_gl(t0, clamp(centerUv + off * stepUv,
+                vec2f(0.0), vec2f(1.0))).rgb;
+            cnt += 1.0;
         }
     }
     return vec4f(acc / max(cnt, 1.0), 1.0);
@@ -323,6 +333,7 @@ const RELATIVE_THRESHOLD: f32 = 0.063;
 struct Lum {
     m: f32, n: f32, e: f32, s: f32, w: f32,
     ne: f32, nw: f32, se: f32, sw: f32, highest: f32, lowest: f32, contrast: f32,
+    mc: vec3f,
 };
 fn fxaa_lum(uv: vec2f) -> f32 {
     return dot(sample_gl(t0, uv).rgb, vec3f(0.3, 0.59, 0.11));
@@ -330,7 +341,8 @@ fn fxaa_lum(uv: vec2f) -> f32 {
 fn fxaa_neighborhood(uv: vec2f) -> Lum {
     let tx = u.pp.xy;
     var l: Lum;
-    l.m = fxaa_lum(uv);
+    l.mc = sample_gl(t0, uv).rgb;
+    l.m = dot(l.mc, vec3f(0.3, 0.59, 0.11));
     l.n = fxaa_lum(uv + vec2f(0.0, tx.y));
     l.e = fxaa_lum(uv + vec2f(tx.x, 0.0));
     l.s = fxaa_lum(uv - vec2f(0.0, tx.y));
@@ -360,7 +372,7 @@ fn fxaa_pixel_blend(l: Lum) -> f32 {
     let texSize = u.pp.xy;
     let l = fxaa_neighborhood(uv);
     if (l.contrast < max(CONTRAST_THRESHOLD, RELATIVE_THRESHOLD * l.highest)) {
-        return sample_gl(t0, uv);
+        return vec4f(l.mc, 1.0);
     }
     let horizontal = abs(l.n + l.s - 2.0 * l.m) * 2.0
         + abs(l.ne + l.se - 2.0 * l.e) + abs(l.nw + l.sw - 2.0 * l.w);
@@ -432,7 +444,8 @@ fn fxaa_pixel_blend(l: Lum) -> f32 {
     var fuv = uv;
     if (isHorizontal) { fuv.y += pixelStep * finalBlend; }
     else { fuv.x += pixelStep * finalBlend; }
-    return sample_gl(t0, fuv);
+    if (finalBlend > 0.0) { return sample_gl(t0, fuv); }
+    return vec4f(l.mc, 1.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -551,7 +564,7 @@ fn post_out(c: vec3f, em: vec2f) -> vec3f {
     let texSize = u.pp.xy;
     let l = fxaa_neighborhood(uv);
     if (l.contrast < max(CONTRAST_THRESHOLD, RELATIVE_THRESHOLD * l.highest)) {
-        return vec4f(post_out(sample_gl(t0, uv).rgb, u.m0[0].xy), 1.0);
+        return vec4f(post_out(l.mc, u.m0[0].xy), 1.0);
     }
     let horizontal = abs(l.n + l.s - 2.0 * l.m) * 2.0
         + abs(l.ne + l.se - 2.0 * l.e) + abs(l.nw + l.sw - 2.0 * l.w);
@@ -623,7 +636,8 @@ fn post_out(c: vec3f, em: vec2f) -> vec3f {
     var fuv = uv;
     if (isHorizontal) { fuv.y += pixelStep * finalBlend; }
     else { fuv.x += pixelStep * finalBlend; }
-    return vec4f(post_out(sample_gl(t0, fuv).rgb, u.m0[0].xy), 1.0);
+    let oc = select(l.mc, sample_gl(t0, fuv).rgb, finalBlend > 0.0);
+    return vec4f(post_out(oc, u.m0[0].xy), 1.0);
 }
 
 @fragment fn fs_bloom_comp_out(v: V) -> @location(0) vec4f {
