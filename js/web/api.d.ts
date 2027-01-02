@@ -117,6 +117,11 @@ export interface InstancesHandle {
   readonly material: number;
   /** 16 column-major matrix words (same layout as `THREE.Matrix4.elements`). */
   setMatrix(index: number, matrix: ArrayLike<number>): void;
+  /**
+   * `setMatrix` for `matrices.length / 16` consecutive instances from `start`,
+   * much faster than one call each. Nothing is written if any value is invalid.
+   */
+  setMatrices(start: number, matrices: ArrayLike<number>): void;
   /** Per-instance linear RGBA; hex strings/numbers convert from sRGB. */
   setColor(index: number, color: Color): void;
   /** Removes this range from the MeshStore; later handles shift down. */

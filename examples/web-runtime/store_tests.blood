@@ -960,3 +960,39 @@ test "web_runtime store: instance colour and alpha changes refresh the store" {
     let _ = store_frame(mut rig)
     assert store_upload_cmds(rig.out).len() == 0u64
 }
+
+test "web_runtime store: a batch of matrices matches one call each and stops at the end" {
+    let rig = store_rig()
+    let store = store_open(mut rig.si)
+    let i = 0u32
+    while i < 3u32 {
+        let _ = store.add(rig.sf, rig.si, 0u32, 0u32, store_at(0.0f32, 0.0f32, 0.0f32))
+        i += 1u32
+    }
+    store.set_matrix(0u32, store_at(1.0f32, 2.0f32, 3.0f32))
+    let expected = store_record(store, 0u32)
+    store_close(mut rig.si, move store)
+    let words = Vec.filled<f32>(48u64, 0.0f32)
+    let k = 0u64
+    while k < 3u64 {
+        let at = k * 16u64
+        words[at] = 1.0f32
+        words[at + 5u64] = 1.0f32
+        words[at + 10u64] = 1.0f32
+        words[at + 12u64] = 1.0f32
+        words[at + 13u64] = 2.0f32
+        words[at + 14u64] = 3.0f32
+        words[at + 15u64] = 1.0f32
+        k += 1u64
+    }
+    // Three matrices from id 1: only ids 1 and 2 exist.
+    assert sdk_store_set_matrices(mut rig.si, 1u32, words.view_of()) == 2u32
+    let store = store_open(mut rig.si)
+    let got = store_record(store, 2u32)
+    let b = 0u64
+    while b < 48u64 {
+        assert got[b] == expected[b]
+        b += 1u64
+    }
+    store_close(mut rig.si, move store)
+}
