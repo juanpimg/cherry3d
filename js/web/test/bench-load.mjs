@@ -115,8 +115,10 @@ WebAssembly.instantiate = async (src, imports) => {
   }
   const s = at(), r = await instantiate(src, imports);
   mark('instantiate', String(src.byteLength || ''), s);
-  if (!r.instance) return r;
-  return { module: r.module, instance: { exports: proxy(r.instance.exports, !!r.instance.exports.c3d_decode) } };
+  const inst = r instanceof WebAssembly.Instance ? r : r.instance;
+  if (!inst) return r;
+  const exports = proxy(inst.exports, !!inst.exports.c3d_decode);
+  return { module: r.module || null, instance: { exports }, exports };
 };
 let workers = 0;
 window.Worker = class extends Worker {

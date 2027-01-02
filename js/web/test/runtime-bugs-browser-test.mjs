@@ -142,11 +142,13 @@ try {
     const words = await evalJS(`(async () => {
       const real = WebAssembly.instantiate;
       WebAssembly.instantiate = async (...args) => {
-        const made = await real(...args), x = { ...made.instance.exports };
+        const made = await real(...args);
+        const inst = made instanceof WebAssembly.Instance ? made : made.instance;
+        const x = { ...inst.exports };
         const frame = x.cherry3d_sdk_frame;
         x.cherry3d_sdk_frame = (...a) => { const n = frame(...a);
           new Uint32Array(x.memory.buffer)[(a[6] >>> 2) + 5] = 1; return n; };
-        return { instance: { exports: x } };
+        return Object.create(inst, { exports: { get: () => x } });
       };
       try { await fresh(${backend === 'webgpu' ? "{ backend: 'webgpu' }" : ''}); }
       finally { WebAssembly.instantiate = real; }

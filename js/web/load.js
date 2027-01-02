@@ -11,6 +11,104 @@ const modules = [];
 // in a document needs the planning/prewarm pass.
 let seenLoad = false;
 
+const keep = p => (p.catch(() => {}), p);
+// Streams a wasm module with compileStreaming and falls back to compile()
+// from the same Response (no second fetch) when streaming is unavailable.
+const compile = async url => {
+    const response = await fetch(url);
+    if (!WebAssembly.compileStreaming) return WebAssembly.compile(await response.arrayBuffer());
+    try { return await WebAssembly.compileStreaming(response.clone()); }
+    catch { return WebAssembly.compile(await response.arrayBuffer()); }
+};
+
+/**
+ * Starts every independent download as soon as mount begins: the worker
+ * module, the HDR environment and the GLB. `load` consumes these promises, so
+ * no URL is requested twice; failures stay attached to their promise.
+ */
+export function preload(wasmUrl, envUrl, glbUrl) {
+    const pre = { workers: keep(import(new URL("workers.js", wasmUrl).href)) };
+    if (envUrl) pre.env = keep(fetch(envUrl));
+    if (glbUrl) {
+        pre.glb = keep(fetch(glbUrl));
+        pre.glbData = keep(readGlb(pre.glb, text => {
+            pre.json = text;
+            if (/KHR_draco_mesh_compression|KHR_texture_basisu|image\/ktx2|"images"\s*:\s*\[/.test(text)) {
+                pre.jsonMatch = true;
+                const ops = [];
+                if (text.includes("KHR_draco_mesh_compression")) ops.push(1);
+                if (text.includes("image/ktx2") || text.includes("KHR_texture_basisu")) ops.push(2);
+                pre.ops = ops;
+                pre.warm = pre.workers.catch(() => null).then(m => {
+                    if (!m) return null;
+                    m.prewarm(wasmUrl, ops);
+                    return m;
+                }).catch(() => null);
+            }
+        }));
+    }
+    return pre;
+}
+
+// Reads a GLB Response as a stream: as soon as the JSON chunk is complete it
+// calls `onJson` (to start codec compilation while the rest of the body is
+// still downloading) and then returns the full bytes in one buffer.
+async function readGlb(resp, onJson) {
+    const response = await resp;
+    if (!response.body) return new Uint8Array(await response.arrayBuffer());
+    const reader = response.body.getReader(), chunks = [];
+    let len = 0, done = false;
+    const pull = async n => {
+        while (len < n && !done) {
+            const r = await reader.read();
+            if (r.done) { done = true; break }
+            chunks.push(r.value); len += r.value.length;
+        }
+    };
+    const concat = n => {
+        const out = new Uint8Array(n);
+        let at = 0;
+        for (const c of chunks) {
+            if (at >= n) break;
+            const k = Math.min(c.length, n - at);
+            out.set(c.subarray(0, k), at); at += k;
+        }
+        return out;
+    };
+    await pull(20);
+    if (len >= 20) {
+        const head = concat(20), view = new DataView(head.buffer);
+        const total = view.getUint32(8, true), jlen = view.getUint32(12, true);
+        if (jlen > 0 && total >= 20 + jlen && total < 0x40000000) {
+            await pull(20 + jlen);
+            if (len >= 20 + jlen) {
+                const json = new TextDecoder().decode(concat(20 + jlen).subarray(20, 20 + jlen));
+                onJson?.(json);
+                const data = new Uint8Array(total);
+                let at = 0;
+                for (const c of chunks) {
+                    const k = Math.min(c.length, total - at);
+                    if (k > 0) { data.set(c.subarray(0, k), at); at += k }
+                    if (at >= total) break;
+                }
+                while (!done && at < total) {
+                    const r = await reader.read();
+                    if (r.done) { done = true; break }
+                    const k = Math.min(r.value.length, total - at);
+                    data.set(r.value.subarray(0, k), at); at += k;
+                }
+                return at === total ? data : data.subarray(0, at);
+            }
+        }
+    }
+    while (!done) {
+        const r = await reader.read();
+        if (r.done) { done = true; break }
+        chunks.push(r.value); len += r.value.length;
+    }
+    return concat(len);
+}
+
 // A transcoded KTX2 blob `[format, width, height, levels, _, sizes...]` + data.
 // Format 0 is RGBA8; `up` uploads it to the bound WebGL2 texture and says
 // whether mipmaps still have to be generated.
@@ -74,10 +172,11 @@ function prewarmShaders(k, x, a, stage, json) {
  * images and `f` the compressed-texture capability bits. Installs `k.c`, the
  * `sdk_codec` import, and updates the `db` pair of `a` when it has to grow.
  */
-export async function load(k, wasmUrl, envUrl, glbUrl) {
+export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
     const firstLoad = !seenLoad;
     seenLoad = true;
     const x = k.x, a = k.a;
+    pre ||= preload(wasmUrl, envUrl, glbUrl);
     let work = { draco: undefined, images: new Map(), bitmaps: new Map(), bitmap: undefined,
         dracoReady: Promise.resolve(), done: Promise.resolve(), ktx2: [], target: 0 };
     let earlyPrewarm = false;
@@ -85,7 +184,6 @@ export async function load(k, wasmUrl, envUrl, glbUrl) {
     const words = () => new Uint32Array(x.memory.buffer);
     // `si` word where Blood and the codecs report the `db` size they need.
     const need = () => (a[2] >>> 2) + 8209;
-    const fetched = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
     const stage = data => {
         const at = x.blood_alloc(data.length, 16) >>> 0;
         bytes().set(data, at);
@@ -136,15 +234,16 @@ export async function load(k, wasmUrl, envUrl, glbUrl) {
     };
     const codec = async i => {
         if (modules[i]) return modules[i];
-        const wasm = await fetched(new URL(CODECS[i], wasmUrl));
-        const { instance } = await WebAssembly.instantiate(wasm, {
+        const mod = await compile(new URL(CODECS[i], wasmUrl));
+        const inst = await WebAssembly.instantiate(mod, {
             wasi_snapshot_preview1: new Proxy({}, { get: () => () => 0 })
         });
-        instance.exports._initialize?.();
-        return modules[i] = instance.exports;
+        const ex = inst.exports || inst.instance.exports;
+        ex._initialize?.();
+        return modules[i] = ex;
     };
     if (envUrl) {
-        const data = await fetched(envUrl);
+        const data = new Uint8Array(await (await pre.env).arrayBuffer());
         let code;
         do {
             const at = stage(data);
@@ -154,24 +253,16 @@ export async function load(k, wasmUrl, envUrl, glbUrl) {
         if (code) throw new Error(`cherry3d: invalid HDR environment (C3D-00${code})`);
     }
     if (!glbUrl) return;
-    // Load the worker module while the GLB is fetched.
-    const warm = import(new URL("workers.js", wasmUrl).href);
-    let data = await fetched(glbUrl);
-    const jlen = data.length >= 20 ? new DataView(data.buffer).getUint32(12, true) : 0;
-    if (20 + jlen + 8 <= data.length) {
-        let json = new TextDecoder().decode(data.subarray(20, 20 + jlen));
-        if (/KHR_draco_mesh_compression|KHR_texture_basisu|image\/ktx2|"images"\s*:\s*\[/.test(json)) {
-            const m = await warm;
-            const ops = [];
-            if (json.includes("KHR_draco_mesh_compression")) ops.push(1);
-            if (json.includes("image/ktx2") || json.includes("KHR_texture_basisu")) ops.push(2);
-            m.prewarm(wasmUrl, ops);
-            work = m.prepare(wasmUrl, data, json, k.f);
+    const data = await pre.glbData;
+    if (pre.jsonMatch) {
+        const m = await pre.warm;
+        if (m) {
+            work = m.prepare(wasmUrl, data, pre.json, k.f);
             // With no Draco pool contending for cores, parse the JSON and stage
             // the PBR variants while the KTX2/PNG workers run: Mesa compiles
             // them in parallel instead of blocking the first frame.
-            if (firstLoad && ops.length && ops[0] !== 1) {
-                earlyPrewarm = prewarmShaders(k, x, a, stage, json);
+            if (firstLoad && pre.ops.length && pre.ops[0] !== 1) {
+                earlyPrewarm = prewarmShaders(k, x, a, stage, pre.json);
             }
         }
     }

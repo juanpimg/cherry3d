@@ -282,8 +282,16 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
   const core = { h: [], f: 0 };
   const env = new Proxy({}, { get: (_, name) => name === 'sdk_codec' ? (...a) => core.c(...a) : () => {} });
   const url = new URL(wasmUrl, location.href);
-  const module = await (await fetch(url)).arrayBuffer();
-  const wasm = (await WebAssembly.instantiate(module, { env })).instance.exports;
+  // Start load.js and its asset/worker downloads while wasm compiles.
+  const loadP = (envUrl || gltfUrl) ? import(new URL('load.js', url).href) : 0;
+  const preP = loadP ? loadP.then(m => m.preload(url, envUrl, gltfUrl)).catch(() => null) : 0;
+  const response = await fetch(url);
+  const module = WebAssembly.compileStreaming
+    ? await WebAssembly.compileStreaming(response.clone())
+      .catch(async () => WebAssembly.compile(await response.arrayBuffer()))
+    : await WebAssembly.compile(await response.arrayBuffer());
+  const instance = await WebAssembly.instantiate(module, { env });
+  const wasm = instance.exports || instance.instance.exports;
   wasm.__wasm_call_ctors?.();
   // `[pointer, length]` of each slice, the argument list of the frame call.
   core.x = wasm;
@@ -1189,7 +1197,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
   if (u32[(state.si >>> 2) + 8230] & 256) gpu.loadEffect('ssr').catch(e => console.warn('cherry3d webgpu:', e));
   if (u32[(state.si >>> 2) + 11050]) gpu.loadEffect('gi').catch(e => console.warn('cherry3d webgpu:', e));
 
-  if (envUrl || gltfUrl) await (await import(new URL('load.js', url).href)).load(core, url, envUrl, gltfUrl);
+  if (envUrl || gltfUrl) await (await loadP).load(core, url, envUrl, gltfUrl, await preP);
   const why = request(1);
   views();
   resize();
