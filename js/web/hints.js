@@ -12,6 +12,7 @@ const KEYS = {
   'camera.set': 'position target fov near far orthoHeight',
   post: 'hdr bloom ssao fxaa taa dof msaa tonemap exposure bloomThreshold bloomStrength ssaoIntensity',
   geometry: 'box size sphere plane custom',
+  model: 'url position rotation scale',
   'camera.fit': 'target',
 };
 
