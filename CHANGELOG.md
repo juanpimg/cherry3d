@@ -1,5 +1,13 @@
 # Changelog
 
+## No publicado · multitudes GLB en GPU real
+
+- **Corregido (WebGL2):** con GPU real, la multitud GLB con pose propia y luces,
+  sombras o GI daba error de enlace (precisión distinta del uniform `lights`
+  entre shaders) y no se dibujaba. SwiftShader no lo detectaba.
+- **Corregido (WebGL2):** con `post:{hdr:true}` y una luz puntual, crear el
+  destino HDR pisaba la textura de luces y cada dibujado daba error de GL.
+
 ## No publicado · web más fácil para una IA
 
 - **Nuevo (`@cherry3d/web/api`):** `createScene(canvas, { objects, lights })`
