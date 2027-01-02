@@ -1,5 +1,8 @@
 # @cherry3d/web
 
+**¿Eres una IA montando una escena?** Lee solo [`AI.md`](AI.md): describe la
+escena como datos y compruébala con `npx cherry3d-check pagina.html`.
+
 Puente mínimo entre el navegador y el runtime wasm de cherry3d. El usuario no
 escribe JavaScript de aplicación: la escena, la animación, la cámara, el
 picking, el culling, el orden de transparencias y la caché de estado GL viven
@@ -44,8 +47,10 @@ sobre la memoria compartida del wasm: `createScene`, `mesh`, `geometry`,
 `material`, `mesh`, `instances`, `light`, `pointLight`, `updatePointLight`,
 `removePointLight`, `camera`, `crowd`, `clip`,
 `post`, `animate`, `onPick`, `resize`, `frame`, `pause`, `resume`, `dispose`.
-`index.js` sigue en 5110 B brotli de 5120; `api.js` añade 8390 B brotli propios
-(geometrías compartidas, liberación de huecos, validación y `InstancedMesh`).
+`index.js` sigue en 5110 B brotli de 5120; `api.js` añade 10,9 KB brotli propios
+(geometrías compartidas, liberación de huecos, validación e `InstancedMesh`),
+más `hints.js` y `scene.js` (2 KB cada uno) y `check.js` (2 KB, solo al llamar a
+`app.inspect()`).
 Funciona sin configuración
 con `<script type="module">` y con Vite. Guía y tabla three.js → cherry3d en
 `docs/migration-threejs.md` del repositorio.

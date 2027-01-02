@@ -5,10 +5,13 @@ export type Vec3 = [number, number, number];
 /** Linear RGBA array `[r, g, b]` / `[r, g, b, a]`, or a number/`'#rrggbb'`
  *  sRGB colour converted to linear (three.js `Color.setHex` semantics). */
 export type Color = Vec3 | [number, number, number, number] | number | string;
+/** Units are world units, Y is up, the system is right-handed, angles are radians. */
 export type CameraSpec = { position?: Vec3; target?: Vec3; fov?: number; near?: number; far?: number;
   /** World height of an orthographic view (like three.js `top - bottom`); 0 is perspective. */
   orthoHeight?: number };
 export type LightSpec = {
+  /** `true` is `cascades: 2`. */
+  shadows?: boolean;
   ambient?: Vec3;
   /** Direction from the surface towards the light (e.g. `[0.4, 0.8, 0.5]`). */
   direction?: Vec3;
@@ -39,6 +42,9 @@ export type GeometrySpec =
   | { plane: Vec2 }
   | { custom: { positions: Float32Array | number[]; normals: Float32Array | number[];
       indices: Uint32Array | number[] } }; // shared 8192 f32 / 6144 u32 scratch
+/** Unknown options throw. `geometry` or one of `box`/`sphere`/`plane`/`custom`;
+ *  the default is a 1x1x1 box. A plane lies in XY facing +Z: rotate it by
+ *  `[-Math.PI / 2, 0, 0]` to make a floor. Rotation order is YXZ. */
 export type MeshSpec = {
   geometry?: GeometrySpec;
   material?: number;
@@ -47,6 +53,8 @@ export type MeshSpec = {
   box?: Vec3;
   sphere?: [radius?: number, widthSegments?: number, heightSegments?: number];
   plane?: Vec2;
+  /** `[width, depth]`: a plane that is already horizontal. */
+  floor?: Vec2;
   custom?: { positions: Float32Array | number[]; normals: Float32Array | number[];
     indices: Uint32Array | number[] };
   position?: Vec3;
@@ -78,7 +86,19 @@ export type PostSpec = {
   bloomStrength?: number;
   ssaoIntensity?: number;
 };
+/** One entry of `createScene({ objects })`: a `MeshSpec`, plus a name, or many
+ *  copies of one shape through `positions`. */
+export type ObjectSpec = MeshSpec & {
+  name?: string;
+  /** One instance per position (no `position`); `colors` is optional. */
+  positions?: Vec3[];
+  colors?: Color[];
+};
 export type SceneOptions = {
+  /** The whole scene as data. Without `camera.position` the camera frames it. */
+  objects?: ObjectSpec[];
+  /** Point and spot lights; `light` is the ambient and directional one. */
+  lights?: (PointLightSpec & { name?: string })[];
   /** Defaults to `./dist/cherry3d-<variant>.wasm` next to this module. */
   wasmUrl?: string | URL;
   /** glTF 2.0 GLB loaded before the first frame. */
@@ -89,14 +109,45 @@ export type SceneOptions = {
   camera?: CameraSpec;
   light?: LightSpec;
   post?: PostSpec;
-  crowd?: number | { count: number; flags?: number };
+  /** A count, or `true` to only load the runtime for `app.crowd()`. */
+  crowd?: boolean | number | { count: number; flags?: number };
   /** Loads the full runtime for `app.instances()`. */
   instances?: boolean;
+  /** Loads the full runtime for `app.pointLight()`. */
+  pointLight?: boolean;
   animate?: (time: number, app: Cherry3D) => void;
-  onPick?: (meshId: number | null) => void;
+  /** A function, or `true` to only load the runtime and assign `app.onPick` later. */
+  onPick?: boolean | ((meshId: number | null, name?: string) => void);
   autoStart?: boolean;
 };
-export type AxisVec3 = [number, number, number] & { x: number; y: number; z: number };
+export type AxisVec3 = [number, number, number] & { x: number; y: number; z: number;
+  set(x: number | Vec3, y?: number, z?: number): AxisVec3 };
+export interface MeshReport {
+  id: number;
+  name?: string;
+  visible: boolean;
+  onScreen: boolean;
+  /** Why it is off screen, e.g. `'behind the camera'`. */
+  where?: string;
+  /** Projected bounds in CSS pixels. */
+  rect?: { x: number; y: number; width: number; height: number };
+}
+export interface SceneReport {
+  /** `true` when `problems` is empty. */
+  ok: boolean;
+  /** What is wrong and what to change, in plain English. */
+  problems: string[];
+  canvas: { width: number; height: number };
+  backend: 'webgpu' | 'webgl2';
+  camera: { position: Vec3; target: Vec3; fov: number; near: number; far: number; orthoHeight: number };
+  /** Share of the canvas that is not background, 0..1. */
+  drawnFraction: number;
+  /** Average sRGB color of what is drawn. */
+  averageColor: Vec3 | null;
+  /** Meshes made with `app.mesh()`; GLB nodes and instances are not listed. */
+  meshes: MeshReport[];
+  instances: number;
+}
 
 export interface MeshHandle {
   readonly id: number;
@@ -128,8 +179,14 @@ export interface InstancesHandle {
   dispose(): void;
 }
 export interface Camera {
-  position: Vec3;
-  target: Vec3;
+  get position(): AxisVec3;
+  set position(value: Vec3);
+  get target(): AxisVec3;
+  set target(value: Vec3);
+  /** Moves the camera so that every mesh is in view. */
+  fit(options?: { target?: Vec3 }): void;
+  /** Same as assigning `target`: turns the camera without moving it. */
+  lookAt(x: number | Vec3, y?: number, z?: number): void;
   /** Vertical field of view in radians, `(0, π)`; degrees are rejected clearly. */
   fov: number;
   near: number;
@@ -182,11 +239,17 @@ export interface Cherry3D {
   /** Idempotent; frame()/resume() afterwards throw a clear error. */
   dispose(): void;
   whenReady(): Promise<void>;
+  /** Checks that the scene is actually visible. Call it after building the
+   *  scene; `report.problems` says what to fix. */
+  inspect(): Promise<SceneReport>;
+  /** The mesh or instances handle, or light id, of a named object. */
+  get(name: string): any;
 }
 
 /** Mounts a scene on `canvas` with relative wasm/worker URLs and no bundler config.
  *  Plain `createScene(canvas)` loads the minimal core variant: point lights,
  *  post-processing, crowd and instances throw a clear error telling which
  *  option to pass (`{ pointLight: true }`, `{ post: true }`, `{ crowd: true }`,
- *  `{ instances: true }`). */
+ *  `{ instances: true }`). The app is also stored as `canvas.cherry3dApp`,
+ *  which is how the `cherry3d-check` command finds it. */
 export function createScene(canvas: HTMLCanvasElement, options?: SceneOptions): Promise<Cherry3D>;
