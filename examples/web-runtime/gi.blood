@@ -284,7 +284,10 @@ fn gi_bind_uniforms(sf: [f32], mut si: [u32], mut out: [u32], p: u64) -> u64 {
     si[I_GI_PROG] = si[I_GL_PROGRAM]
     let a = [sf[F_GI_STRENGTH] * 3.14159265f32, sf[F_GI_MIN_X], sf[F_GI_MIN_Y], sf[F_GI_MIN_Z]]
     let b = [sf[F_GI_MAX_X], sf[F_GI_MAX_Y], sf[F_GI_MAX_Z], si[I_GI_ROW_BASE].to_f32()]
-    if si[I_GL_PROGRAM] >= P_PBR_PUNCT_BASE {
+    // Punctual-lit variants declare x13/x14; instanced/base GI variants use
+    // spar/tpar. With no program bound yet (state_init), lights imply punctual.
+    if si[I_GL_PROGRAM] >= P_PBR_PUNCT_BASE
+        || (si[I_GL_PROGRAM] == 0u32 && si[I_LIGHT_COUNT] != 0u32) {
         let q = emit_vec4(mut out, p, U_GI_LIT_A, a)
         return emit_vec4(mut out, q, U_GI_LIT_B, b)
     }
