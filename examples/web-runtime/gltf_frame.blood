@@ -767,8 +767,9 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
     if has_trans {
         p = emit_cmd_n(mut out, p, CMD_LEN, OP_GPU, 1u32, T_TRANS, 0u32, 0u32)
         p = emit_state_full_n(mut si, mut out, p, CMD_LEN, 0u32, 1u32, 1u32, 1u32)
-        p = emit_cmd_n(mut out, p, CMD_LEN, OP_CLEAR, std.f32.to_bits(sf[F_CLEAR_R]),
-            std.f32.to_bits(sf[F_CLEAR_G]), std.f32.to_bits(sf[F_CLEAR_B]),
+        let bg = scene_clear(si, sf)
+        p = emit_cmd_n(mut out, p, CMD_LEN, OP_CLEAR, std.f32.to_bits(bg[0u64]),
+            std.f32.to_bits(bg[1u64]), std.f32.to_bits(bg[2u64]),
             std.f32.to_bits(1.0f32))
         p = emit_pbr_colour(mut sf, mut si, mut df, du, mut out, p, draws.view_of(), plan,
             true, post_on, true, vp, lvp, ld)
@@ -781,8 +782,9 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
         p = emit_cmd_n(mut out, p, CMD_LEN, OP_BIND_SHADOW_FBO, 0u32, 0u32, 0u32, 0u32)
     }
     p = emit_state_full_n(mut si, mut out, p, CMD_LEN, 0u32, 1u32, 1u32, 1u32)
-    p = emit_cmd_n(mut out, p, CMD_LEN, OP_CLEAR, std.f32.to_bits(sf[F_CLEAR_R]),
-        std.f32.to_bits(sf[F_CLEAR_G]), std.f32.to_bits(sf[F_CLEAR_B]),
+    let bg = scene_clear(si, sf)
+    p = emit_cmd_n(mut out, p, CMD_LEN, OP_CLEAR, std.f32.to_bits(bg[0u64]),
+        std.f32.to_bits(bg[1u64]), std.f32.to_bits(bg[2u64]),
         std.f32.to_bits(1.0f32))
     p = emit_pbr_colour(mut sf, mut si, mut df, du, mut out, p, draws.view_of(), plan,
         post_on, post_on, false, vp, lvp, ld)

@@ -854,6 +854,7 @@ const	cherry3d.host.web.gl	GLSL_WEB_POST_BLOOM_UP	pub const GLSL_WEB_POST_BLOOM_
 const	cherry3d.host.web.gl	GLSL_WEB_POST_DOF	pub const GLSL_WEB_POST_DOF: str	Half-resolution depth-of-field disk gather driven by linear depth and CoC.	docs/llms-full/cherry3d.host.web.gl.md
 const	cherry3d.host.web.gl	GLSL_WEB_POST_DOF_COMP	pub const GLSL_WEB_POST_DOF_COMP: str	Full-resolution DOF composition: sharp colour vs half-res blurred by CoC.	docs/llms-full/cherry3d.host.web.gl.md
 const	cherry3d.host.web.gl	GLSL_WEB_POST_DOF_COMP_OUT	pub const GLSL_WEB_POST_DOF_COMP_OUT: str	Fused DOF CoC composite + output tone map.	docs/llms-full/cherry3d.host.web.gl.md
+const	cherry3d.host.web.gl	GLSL_WEB_POST_FOG	pub const GLSL_WEB_POST_FOG: str	Distance fog over the linear HDR scene colour. `pp` holds near, far and the linear start and end (or the density); `ap` the linear fog colour and a mode word: 1 exponential squared, +2 orthographic.	docs/llms-full/cherry3d.host.web.gl.md
 const	cherry3d.host.web.gl	GLSL_WEB_POST_FXAA	pub const GLSL_WEB_POST_FXAA: str	FXAA 3.11 (NVIDIA algorithm; GLSL port based on three.js FXAAShader, MIT, Copyright 2010-2026 Three.js Authors): 9-tap luma neighbourhood, dominant edge, up to 6+6 edge steps and subpixel blending.	docs/llms-full/cherry3d.host.web.gl.md
 const	cherry3d.host.web.gl	GLSL_WEB_POST_FXAA_OUT	pub const GLSL_WEB_POST_FXAA_OUT: str	Fused FXAA 3.11 + output tone map.	docs/llms-full/cherry3d.host.web.gl.md
 const	cherry3d.host.web.gl	GLSL_WEB_POST_NORMAL_FS	pub const GLSL_WEB_POST_NORMAL_FS: str	View-space normal encoding for the SSAO/SSR normal pre-pass: RGB = n*0.5+0.5, A = per-pixel roughness of the surface.	docs/llms-full/cherry3d.host.web.gl.md
@@ -3999,6 +4000,7 @@ const	web_runtime	PBR_STD	pub const PBR_STD: u32	Marks a standard material in th
 const	web_runtime	POST_FLAG_ALL	pub const POST_FLAG_ALL: u32	Mask of all post flags.	docs/llms-full/web_runtime.md
 const	web_runtime	POST_FLAG_BLOOM	pub const POST_FLAG_BLOOM: u32	Enable the multilevel bloom pyramid.	docs/llms-full/web_runtime.md
 const	web_runtime	POST_FLAG_DOF	pub const POST_FLAG_DOF: u32	Enable depth-of-field.	docs/llms-full/web_runtime.md
+const	web_runtime	POST_FLAG_FOG	pub const POST_FLAG_FOG: u32	Post flag: distance fog.	docs/llms-full/web_runtime.md
 const	web_runtime	POST_FLAG_FXAA	pub const POST_FLAG_FXAA: u32	Enable luma-guided FXAA.	docs/llms-full/web_runtime.md
 const	web_runtime	POST_FLAG_HDR	pub const POST_FLAG_HDR: u32	Enable the HDR post pipeline (RGBA16F target, tone map and sRGB output).	docs/llms-full/web_runtime.md
 const	web_runtime	POST_FLAG_MSAA	pub const POST_FLAG_MSAA: u32	Enable 4x MSAA on the scene target (resolved into the HDR target).	docs/llms-full/web_runtime.md

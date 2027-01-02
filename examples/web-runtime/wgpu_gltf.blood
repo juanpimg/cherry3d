@@ -280,7 +280,8 @@ fn wgpu_emit_gltf(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut ou
             p = wg_post_target(mut out, p, WG_T_TRANS, si[I_CANVAS_W], si[I_CANVAS_H], 0u32)
             si[I_TRANS_CONFIG] = cfg
         }
-        p = wg_post_pass(mut out, p, WG_T_TRANS, sf[F_CLEAR_R], sf[F_CLEAR_G], sf[F_CLEAR_B])
+        let trans_bg = scene_clear(si, sf)
+        p = wg_post_pass(mut out, p, WG_T_TRANS, trans_bg[0u64], trans_bg[1u64], trans_bg[2u64])
         let opaque = if plan is .Some(made) { gltf_solo_opaque(df, du, draws.view_of()) }
             else { draws.len() }
         p = wg_gltf_pass(si, df, du, mut out, p, draws.view_of()[0u64..opaque], 0u64,
@@ -297,8 +298,9 @@ fn wgpu_emit_gltf(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut ou
             p = wg_inst_opaque(si, df, du, mut out, p, made, false, true, false)
         }
     }
-    p = emit_cmd(mut out, p, WG_PASS, std.f32.to_bits(sf[F_CLEAR_R]),
-        std.f32.to_bits(sf[F_CLEAR_G]), std.f32.to_bits(sf[F_CLEAR_B]),
+    let bg = scene_clear(si, sf)
+    p = emit_cmd(mut out, p, WG_PASS, std.f32.to_bits(bg[0u64]),
+        std.f32.to_bits(bg[1u64]), std.f32.to_bits(bg[2u64]),
         if post_on { post_scene_target(si) } else { 0u32 })
     let calls = total
     if plan is .Some(made) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## No publicado · niebla en la web
+
+- **Nuevo (`@cherry3d/web/api`):** `fog: { color, near, far }` o `{ color, density }`,
+  en WebGL2 y WebGPU. Sin `color` sigue a `light.clear`. El fondo no se vela y las
+  superficies transparentes toman la niebla de lo que hay detrás.
+
 ## No publicado · multitudes GLB en GPU real
 
 - **Corregido (WebGL2):** con GPU real, la multitud GLB con pose propia y luces,

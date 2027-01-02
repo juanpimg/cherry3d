@@ -1,0 +1,54 @@
+namespace web_runtime
+
+// Distance fog of the web post pipeline: one pass over the HDR scene colour
+// that reads the scene depth. The flag is off by default and then nothing is
+// compiled or emitted. Pixels without geometry keep the background, as in
+// three.js. Transparent surfaces write no depth, so they take the fog of what
+// is behind them.
+
+/// Post flag: distance fog.
+pub const POST_FLAG_FOG: u32 = 512u32
+/// Post program id: fog pass.
+const P_FOG: u32 = 218u32
+/// WebGPU post program id: fog pass.
+const P_WG_FOG: u32 = 18u32
+/// Shader slot: fog fragment shader.
+const SH_FOG: u64 = 24u64
+/// `sf` offset: 0 linear fog, 1 exponential squared fog.
+const F_FOG_MODE: u64 = 11200u64
+/// `sf` offset: linear start, or density.
+const F_FOG_A: u64 = 11201u64
+/// `sf` offset: linear end.
+const F_FOG_B: u64 = 11202u64
+/// `sf` offset: fog colour (3 f32, sRGB); a negative red follows the clear colour.
+const F_FOG_R: u64 = 11203u64
+
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045f32 { return c / 12.92f32 }
+    std.f32.pow((c + 0.055f32) / 1.055f32, 2.4f32)
+}
+
+/// Clear colour of the scene target. With fog the background is linearised,
+/// so the output transform shows it as given and equal to the fog colour.
+fn scene_clear(si: [u32], sf: [f32]) -> [f32; 3] {
+    let c = [sf[F_CLEAR_R], sf[F_CLEAR_G], sf[F_CLEAR_B]]
+    if (si[I_POST_FLAGS] & POST_FLAG_FOG) == 0u32 { return c }
+    [srgb_to_linear(c[0u64]), srgb_to_linear(c[1u64]), srgb_to_linear(c[2u64])]
+}
+
+/// Linear fog colour and the mode word: exponential + 2 for orthographic.
+fn fog_color(sf: [f32]) -> [f32; 4] {
+    let base = if sf[F_FOG_R] < 0.0f32 { F_CLEAR_R } else { F_FOG_R }
+    let mode = sf[F_FOG_MODE] + (if sf[F_ORTHO_HEIGHT] > 0.0f32 { 2.0f32 } else { 0.0f32 })
+    [srgb_to_linear(sf[base]), srgb_to_linear(sf[base + 1u64]), srgb_to_linear(sf[base + 2u64]), mode]
+}
+
+/// Emits the GL fog pass from `src` into `dst`.
+fn fog_emit_pass(mut si: [u32], mut out: [u32], p: u64, sf: [f32], src: u32, dst: u32) -> u64 {
+    let q = post_begin_pass(mut si, mut out, p, P_FOG, dst)
+    let q1 = post_emit_tex(mut out, q, 0u32, src, 0u32)
+    let q2 = post_emit_tex(mut out, q1, 1u32, T_SCENE, 1u32)
+    let q3 = emit_vec4(mut out, q2, U_PBR_PARAMS, [sf[F_NEAR], sf[F_FAR], sf[F_FOG_A], sf[F_FOG_B]])
+    let q4 = emit_vec4(mut out, q3, U_ALPHA_PARAMS, fog_color(sf))
+    post_emit_draw(mut si, mut out, q4)
+}
