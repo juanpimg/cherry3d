@@ -81,7 +81,8 @@ descarga:
 | un GLB | `gltf: url` |
 
 Límites: 128 mallas de `app.mesh()`, 32 geometrías distintas, geometría propia
-de hasta 1365 vértices. Para miles de objetos, `app.instances()`. Las mallas de
+de hasta 1365 vértices, esferas de hasta 10000
+vértices (`[r, 128, 64]` entra). Para miles de objetos, `app.instances()`. Las mallas de
 `app.mesh()` tienen color y, si quieres brillo o metal, `roughness` y
 `metalness` (0..1); en instancias aún no, y las texturas vienen de un GLB.
 

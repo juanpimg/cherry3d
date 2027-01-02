@@ -152,7 +152,24 @@ fn emit_state_n(mut si: [u32], mut out: [u32], p: u64, limit: u64, blend: u32, d
 /// Writes the GL frame word count; on dropped commands, clears cached state.
 fn emit_end(mut si: [u32], mut out: [u32], p: u64) {
     out[CMD_WORDS] = p.to_u32()
-    if out[CMD_DROPPED] != 0u32 { invalidate_gl_cache(mut si) }
+    if out[CMD_DROPPED] == 0u32 { return }
+    // A geometry is flagged only once its upload is in the stream: keeping the
+    // flags lets large ones arrive over several frames instead of never.
+    let uploaded = 0u32
+    let short = 0u32
+    let g = 0u32
+    while g < MAX_GEOMETRIES {
+        uploaded |= si[I_GEOM_UPLOADED_BASE + g.to_u64()] << g
+        short |= si[I_GEOM_U16_BASE + g.to_u64()] << g
+        g += 1u32
+    }
+    invalidate_gl_cache(mut si)
+    g = 0u32
+    while g < MAX_GEOMETRIES {
+        si[I_GEOM_UPLOADED_BASE + g.to_u64()] = (uploaded >> g) & 1u32
+        si[I_GEOM_U16_BASE + g.to_u64()] = (short >> g) & 1u32
+        g += 1u32
+    }
 }
 
 /// Emits one classic draw (state, geometry, uniforms) and its draw record.

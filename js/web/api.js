@@ -11,6 +11,7 @@ const SF_LEN = 12288, SI_LEN = 16384, DF_LEN = 131072;
 const F_AMB_R = 13, F_LDIR_X = 16, F_LCOL_R = 19, F_CLEAR_R = 22;
 const F_MAT_BASE = 64, F_MESH_BASE = 192, F_GEOM_BASE = 2240, F_GEOM_STRIDE = 12;
 const F_CUSTOM_BASE = 2688, F_CUSTOM_CAP = 8192;
+const MAX_SPHERE_VERTICES = 10000;
 const F_POST_EXPOSURE = 56, F_ENV_INTENSITY = 29;
 const I_FRAME = 2, I_MESH_COUNT = 6, I_MAT_COUNT = 7, I_GEOM_COUNT = 8;
 const I_LAST_PICK = 16, I_PICK_SEQ = 17;
@@ -326,6 +327,10 @@ export async function createScene(canvas, options = {}) {
       p = [s[0] ?? 1, s[1] ?? 16, s[2] ?? 12, 0];
       if (!(Number.isFinite(p[0]) && p[0] > 0) || !Number.isInteger(p[1]) || p[1] < 3
           || !Number.isInteger(p[2]) || p[2] < 2) throw new Error('cherry3d: invalid sphere');
+      // A larger sphere would not fit one frame's upload.
+      const vertices = (p[1] + 1) * (p[2] + 1);
+      if (vertices > MAX_SPHERE_VERTICES)
+        throw new Error(`cherry3d: sphere has too many segments (${vertices} vertices, max ${MAX_SPHERE_VERTICES})`);
       mn = [-p[0], -p[0], -p[0]]; mx = [p[0], p[0], p[0]];
       count = p[1] * (p[2] - 1) * 6;
       key = `s:${p[0]},${p[1]},${p[2]}`;
