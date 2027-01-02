@@ -75,7 +75,7 @@ descarga:
 | `app.light({ shadows })` | `light: { shadows: true }` |
 | `app.pointLight()` | `pointLight: true` |
 | `app.instances()` | `instances: true` |
-| `roughness` / `metalness` en `app.mesh()` o `app.material()` | `standard: true` |
+| `roughness` / `metalness` / `map` en `app.mesh()` o `app.material()` | `standard: true` |
 | `app.post` | `post: { ... }` |
 | `app.onPick` | `onPick: fn` |
 | un GLB | `gltf: url` |
@@ -84,7 +84,8 @@ Límites: 128 mallas de `app.mesh()`, 32 geometrías distintas, geometría propi
 de hasta 1365 vértices, esferas de hasta 10000
 vértices (`[r, 128, 64]` entra). Para miles de objetos, `app.instances()`. Las mallas de
 `app.mesh()` tienen color y, si quieres brillo o metal, `roughness` y
-`metalness` (0..1); en instancias aún no, y las texturas vienen de un GLB.
+`metalness` (0..1); en instancias aún no. Textura de color en cajas, esferas y planos con
+`map: await app.texture(url)` (en `objects`, `map: url`).
 
 ## 4. Comprobar el resultado
 
@@ -222,6 +223,7 @@ app.animate = seconds => { orb.position.y = Math.sin(seconds) * 0.3; };
 | `SphereGeometry(r, w, h)` / `PlaneGeometry(w, h)` | `sphere: [r, w, h]` / `plane: [w, h]` |
 | `mesh.position.set(x, y, z)`, `mesh.rotation.y += d` | igual |
 | `mesh.material.color.set(c)` | `mesh.setColor(c)` |
+| `TextureLoader().load(url)` + `map` | `map: await app.texture(url)`; en `objects`, `map: url` |
 | `MeshStandardMaterial({ roughness, metalness })` | `{ box: [1,1,1], color, roughness: 0.3, metalness: 1 }` |
 | `scene.remove(mesh)` | `mesh.dispose()` |
 | `camera.position.set` / `camera.lookAt` | `app.camera.position.set` / `app.camera.lookAt` |

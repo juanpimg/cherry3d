@@ -321,6 +321,9 @@ struct VStd {
 };
 @vertex fn vs_std(@location(0) position: vec3f, @location(1) normal: vec3f,
                   @builtin(instance_index) i: u32) -> VStd {
+    return std_vertex(position, normal, i);
+}
+fn std_vertex(position: vec3f, normal: vec3f, i: u32) -> VStd {
     let v = shade(position, normal, i);
     let word = draws[i].blend;
     return VStd(v.pos, v.normal, v.color, v.world,
@@ -425,6 +428,55 @@ fn std_rgb(v: VStd) -> vec3f {
 }
 @fragment fn fs_std_linear(v: VStd) -> @location(0) vec4f {
     return vec4f(std_rgb(v), v.color.a);
+}
+// ---- Colour texture of the built-in shapes, as three.js lays it out, from the
+// object position: `map_shape` holds the shape kind and its size. v runs down.
+@group(1) @binding(0) var map_tex: texture_2d<f32>;
+@group(1) @binding(1) var map_smp: sampler;
+@group(1) @binding(2) var<uniform> map_shape: vec4f;
+struct VMap {
+    @builtin(position) pos: vec4f,
+    @location(0) normal: vec3f,
+    @location(1) @interpolate(flat) color: vec4f,
+    @location(2) world: vec3f,
+    @location(3) @interpolate(flat) mr: vec2f,
+    @location(4) local: vec3f,
+    @location(5) @interpolate(flat) face: vec3f,
+};
+@vertex fn vs_map(@location(0) position: vec3f, @location(1) normal: vec3f,
+                  @builtin(instance_index) i: u32) -> VMap {
+    let v = std_vertex(position, normal, i);
+    return VMap(v.pos, v.normal, v.color, v.world, v.mr, position, normal);
+}
+fn map_uv(p: vec3f, face: vec3f) -> vec2f {
+    if map_shape.x > 0.5 && map_shape.x < 1.5 {
+        let d = normalize(p);
+        let u = atan2(d.z, -d.x) * 0.15915494309189535;
+        let u1 = fract(u);
+        let u2 = fract(u + 0.5) - 0.5;
+        // The seam: take the branch whose derivative does not jump.
+        return vec2f(select(u2, u1, fwidth(u1) <= fwidth(u2) + 1e-6),
+            acos(clamp(d.y, -1.0, 1.0)) * 0.3183098861837907);
+    }
+    let size = select(map_shape.yzw, vec3f(map_shape.yz, 1.0), map_shape.x > 1.5);
+    let q = p / size;
+    let n = abs(face);
+    var uv = vec2f(sign(face.z) * q.x, -q.y);
+    if n.x > 0.5 { uv = vec2f(-sign(face.x) * q.z, -q.y); }
+    else if n.y > 0.5 { uv = vec2f(q.x, sign(face.y) * q.z); }
+    return uv + 0.5;
+}
+fn map_std(v: VMap) -> VStd {
+    let texel = textureSample(map_tex, map_smp, map_uv(v.local, v.face));
+    return VStd(v.pos, v.normal, v.color * texel, v.world, v.mr);
+}
+@fragment fn fs_map(v: VMap) -> @location(0) vec4f {
+    let s = map_std(v);
+    return vec4f(srgb(min(std_rgb(s), vec3f(1.0))), s.color.a);
+}
+@fragment fn fs_map_linear(v: VMap) -> @location(0) vec4f {
+    let s = map_std(v);
+    return vec4f(std_rgb(s), s.color.a);
 }
 /// View-space normal pre-pass for SSAO/SSR (RGB = n * 0.5 + 0.5, A = roughness).
 @fragment fn fs_normal(v: V, @builtin(front_facing) front: bool) -> @location(0) vec4f {

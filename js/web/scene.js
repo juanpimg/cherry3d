@@ -47,7 +47,7 @@ export function sceneOptions(options) {
     instances: options.instances || (objects ?? []).some(o => o.positions !== undefined),
     pointLight: options.pointLight || !!lights?.length,
     standard: options.standard
-      || (objects ?? []).some(o => o.roughness !== undefined || o.metalness !== undefined) };
+      || (objects ?? []).some(o => o.roughness !== undefined || o.metalness !== undefined || o.map !== undefined) };
 }
 
 function addMany(app, spec, compose, index) {

@@ -151,6 +151,13 @@ const P_STD: u32 = 902u32
 const I_STD_PROG_READY: u64 = 9035u64
 const I_STD_FS_OFF: u64 = 9036u64
 const I_STD_FS_LEN: u64 = 9037u64
+/// Textured variant of the standard program.
+const P_MAP: u32 = 903u32
+const I_MAP_PROG_READY: u64 = 9038u64
+const I_MAP_FS_OFF: u64 = 9041u64
+const I_MAP_FS_LEN: u64 = 9042u64
+const I_MAP_VS_OFF: u64 = 9043u64
+const I_MAP_VS_LEN: u64 = 9044u64
 /// Uniform location index of `tpar` (tiles_x, tiles_y, rows, light_count).
 const U_LIGHT_TILE_PARAMS: u32 = 39u32
 /// Uniform location index of the shadow atlas sampler (`smap`).
@@ -182,6 +189,7 @@ fn light_state_init(mut si: [u32]) {
     si[I_LIGHT_COUNT] = 0u32
     si[I_LIGHT_PROG_READY] = 0u32
     si[I_STD_PROG_READY] = 0u32
+    si[I_MAP_PROG_READY] = 0u32
     si[I_LIGHT_SHADOWS] = 0u32
     si[I_LIGHT_SPOTS] = 0u32
     si[I_LIGHT_CASCADES] = 0u32
@@ -192,6 +200,19 @@ fn light_state_init(mut si: [u32]) {
     si[I_LIGHT_TEX_DIRTY] = 1u32
     si[I_LIGHT_WG_DIRTY] = 1u32
     lit_variants_reset(mut si)
+}
+
+/// Copies `source` into `db` at `at`, records offset and length at `si[word]`
+/// and `si[word + 1]`, and returns the next aligned offset.
+fn light_stage(mut si: [u32], mut db: [u8], at: u64, source: str, word: u64) -> u64 {
+    let i = 0u64
+    while i < source.len() {
+        db[at + i] = source.byte(i)
+        i += 1u64
+    }
+    si[word] = at.to_u32()
+    si[word + 1u64] = source.len().to_u32()
+    align4(at + source.len())
 }
 
 /// Copies the simple lit shader sources into `db` at the shared staging cursor.
@@ -215,15 +236,13 @@ fn light_init_shaders(mut si: [u32], mut db: [u8]) {
     si[I_LIGHT_FS_OFF] = cursor.to_u32()
     si[I_LIGHT_FS_LEN] = fs.len().to_u32()
     cursor = align4(cursor + fs.len())
-    let std_fs = cherry3d.host.web.gl.glsl_web_std_fs()
-    let k = 0u64
-    while k < std_fs.len() {
-        db[cursor + k] = std_fs.byte(k)
-        k += 1u64
-    }
-    si[I_STD_FS_OFF] = cursor.to_u32()
-    si[I_STD_FS_LEN] = std_fs.len().to_u32()
-    si[I_GLTF_DB_USED] = align4(cursor + std_fs.len()).to_u32()
+    let std_fs = cherry3d.host.web.gl.glsl_web_std_fs(false)
+    cursor = light_stage(mut si, mut db, cursor, std_fs, I_STD_FS_OFF)
+    let map_fs = cherry3d.host.web.gl.glsl_web_std_fs(true)
+    cursor = light_stage(mut si, mut db, cursor, map_fs, I_MAP_FS_OFF)
+    let map_vs = cherry3d.host.web.gl.GLSL_WEB_MAP_VS
+    cursor = light_stage(mut si, mut db, cursor, map_vs, I_MAP_VS_OFF)
+    si[I_GLTF_DB_USED] = cursor.to_u32()
 }
 
 /// Tiles of edge `px` needed to cover `extent` pixels.

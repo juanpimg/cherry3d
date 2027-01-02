@@ -177,6 +177,7 @@ export async function createScene(canvas, options = {}) {
   const matRefs = new Uint32Array(MAX_MATERIALS);
   // PBR words of the standard materials; flat materials have no entry.
   const matPbr = new Map();
+  const textures = new Set();
   const instanceHandles = new Set();
   const meshes = new Set();
   let disposed = false;
@@ -404,7 +405,7 @@ export async function createScene(canvas, options = {}) {
   }
 
   const isStandard = spec => spec !== null && typeof spec === 'object'
-    && (spec.roughness !== undefined || spec.metalness !== undefined);
+    && (spec.roughness !== undefined || spec.metalness !== undefined || spec.map !== undefined);
 
   // Validates `{ roughness, metalness }` and packs them for the runtime; the
   // defaults are those of three.js `MeshStandardMaterial`.
@@ -416,8 +417,43 @@ export async function createScene(canvas, options = {}) {
         throw new Error(`cherry3d: ${name} must be a number from 0 to 1`);
       return Math.round(v * 255);
     };
+    const map = spec.map ?? 0;
+    if (spec.map !== undefined && !textures.has(map))
+      throw new Error('cherry3d: map must be an id returned by `await app.texture(url)`');
     return (PBR_STD | unorm(spec.metalness ?? 0, 'metalness') << 16
-      | unorm(spec.roughness ?? 1, 'roughness') << 8) >>> 0;
+      | unorm(spec.roughness ?? 1, 'roughness') << 8 | map) >>> 0;
+  }
+
+  const textureUrls = new Map();
+
+  // Decodes a URL or image source to RGBA pixels the bridge uploads (sRGB).
+  async function loadTexture(source) {
+    const bitmap = await createImageBitmap(typeof source !== 'string' ? source
+      : await (await fetch(new URL(source, location.href))).blob().catch(() => {
+        throw new Error(`cherry3d: could not load texture ${source}`);
+      }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const pixels = canvas.getContext('2d', { willReadFrequently: true });
+    pixels.drawImage(bitmap, 0, 0);
+    const { data, width, height } = pixels.getImageData(0, 0, bitmap.width, bitmap.height);
+    bitmap.close();
+    const images = bridge.images;
+    if (images.length >= 255) throw new Error('cherry3d: texture limit (255 images) reached');
+    images.push({ width, height, data: new Uint8Array(data.buffer) });
+    textures.add(images.length);
+    return images.length;
+  }
+
+  /** Loads an image as a colour texture; the id goes in `map`. */
+  function texture(source) {
+    fullOnly('standard materials');
+    if (typeof source !== 'string') return loadTexture(source);
+    let id = textureUrls.get(source);
+    if (!id) {
+      textureUrls.set(source, id = loadTexture(source));
+      id.catch(() => textureUrls.delete(source));
+    }
+    return id;
   }
 
   function material(color = [1, 1, 1, 1]) {
@@ -466,6 +502,9 @@ export async function createScene(canvas, options = {}) {
     if (mNum !== null && isStandard(spec))
       throw new Error('cherry3d: roughness and metalness belong to the material; pass them to app.material()');
     const word = mNum !== null ? matPbr.get(mNum) ?? 0 : pbrWord(spec);
+    if (word & 255 && (spec.geometry?.custom || spec.custom
+        || (typeof spec.geometry === 'number' && si()[I_GEOM_KIND_BASE + spec.geometry] === 3)))
+      throw new Error('cherry3d: map is not supported on custom geometry yet; use box, sphere or plane');
     const g = gNum !== null ? gNum : addGeometry(spec.geometry ?? spec, false);
     const m = mNum !== null ? mNum : addMaterial(spec.color ?? [1, 1, 1, 1], false);
     if (word) matPbr.set(m, word);
@@ -914,7 +953,7 @@ export async function createScene(canvas, options = {}) {
   const app = {
     bridge,
     sf, si, df,
-    geometry, material, mesh, instances, disposeGeometry, disposeMaterial, light, pointLight, updatePointLight,
+    geometry, texture, material, mesh, instances, disposeGeometry, disposeMaterial, light, pointLight, updatePointLight,
     removePointLight, camera,
     crowd(count, flags = 0) {
       fullOnly('crowd');
@@ -1015,6 +1054,9 @@ export async function createScene(canvas, options = {}) {
   // Not enumerable: a canvas that is serialized must not drag the app along.
   Object.defineProperty(canvas, 'cherry3dApp', { value: app, configurable: true });
   if (options.crowd && options.crowd !== true) app.crowd(options.crowd.count ?? options.crowd, options.crowd.flags ?? 0);
+  if (options.objects?.some(o => typeof o.map === 'string'))
+    options = { ...options, objects: await Promise.all(options.objects.map(async o =>
+      typeof o.map === 'string' ? { ...o, map: await app.texture(o.map) } : o)) };
   declared = populate(app, options, compose);
   if (options.objects && !options.camera?.position)
     camera.fit(options.camera?.target ? { target: options.camera.target } : {});

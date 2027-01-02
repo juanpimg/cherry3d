@@ -70,7 +70,7 @@ fn write_draw_record(mut out: [u32], index: u64, d: DrawRec) {
     let c = 0u64
     while c < 4u64 { out[o + 25u64 + c] = std.f32.to_bits(d.color[c]); c += 1u64 }
     out[o + 29u64] = d.mesh_id
-    out[o + 30u64] = d.blend | d.pbr
+    out[o + 30u64] = d.blend | (d.pbr & ~PBR_MAP_MASK)
     out[o + 31u64] = d.geom_id
 }
 
@@ -177,16 +177,22 @@ fn emit_classic(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, d: DrawRec
                 k: u64) -> u64 {
     let cur = emit_state(mut si, mut out, p, d.blend, if d.blend == 0u32 { 1u32 } else { 0u32 })
     if d.pbr != 0u32 {
-        if si[I_GL_PROGRAM] != P_STD {
-            si[I_GL_PROGRAM] = P_STD
-            cur = emit_cmd(mut out, cur, OP_PROGRAM, P_STD, 0u32, 0u32, 0u32)
+        let image = d.pbr & PBR_MAP_MASK
+        let prog = if image != 0u32 { P_MAP } else { P_STD }
+        if si[I_GL_PROGRAM] != prog {
+            si[I_GL_PROGRAM] = prog
+            cur = emit_cmd(mut out, cur, OP_PROGRAM, prog, 0u32, 0u32, 0u32)
+        }
+        if image != 0u32 {
+            cur = emit_texture_bind(mut out, cur, 0u32, image, 1u32, 0u32)
+            cur = emit_vec4(mut out, cur, U_ALPHA_PARAMS, map_shape(sf, si, d.geom_id))
         }
         cur = emit_vec4(mut out, cur, U_PBR_PARAMS, [
             ((d.pbr >> 16u32) & 255u32).to_f32() / 255.0f32,
             ((d.pbr >> 8u32) & 255u32).to_f32() / 255.0f32,
             if post_active(si) { 1.0f32 } else { 0.0f32 }, 0.0f32,
         ])
-    } else if si[I_GL_PROGRAM] == P_STD {
+    } else if si[I_GL_PROGRAM] == P_STD || si[I_GL_PROGRAM] == P_MAP {
         let prog0 = simple_program(si)
         si[I_GL_PROGRAM] = prog0
         cur = emit_cmd(mut out, cur, OP_PROGRAM, prog0, 0u32, 0u32, 0u32)
@@ -217,18 +223,30 @@ fn simple_program(si: [u32]) -> u32 {
     else if post_active(si) { P_SIMPLE } else { 0u32 }
 }
 
-/// Defines the standard material program on first use and sets the uniforms
+/// Shape of geometry `geom` for the texture coordinates of the map shader:
+/// kind and size (box: width, height, depth; plane: width, height).
+fn map_shape(sf: [f32], si: [u32], geom: u32) -> [f32; 4] {
+    let f = F_GEOM_BASE + geom.to_u64() * F_GEOM_STRIDE
+    [si[I_GEOM_KIND_BASE + geom.to_u64()].to_f32(), sf[f], sf[f + 1u64], sf[f + 2u64]]
+}
+
+/// Defines a standard material program on first use and sets the uniforms
 /// that hold for the whole frame; each draw then only selects it.
 fn std_prepare(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, vp: math.Mat4,
-               eye: math.Vec3) -> u64 {
+               eye: math.Vec3, prog: u32) -> u64 {
     let cur = p
-    if si[I_STD_PROG_READY] == 0u32 {
+    if prog == P_STD && si[I_STD_PROG_READY] == 0u32 {
         cur = emit_program_def(mut out, cur, P_STD, si[I_LIGHT_VS_OFF], si[I_LIGHT_VS_LEN],
             si[I_STD_FS_OFF], si[I_STD_FS_LEN])
         si[I_STD_PROG_READY] = 1u32
     }
-    si[I_GL_PROGRAM] = P_STD
-    cur = emit_cmd(mut out, cur, OP_PROGRAM, P_STD, 0u32, 0u32, 0u32)
+    if prog == P_MAP && si[I_MAP_PROG_READY] == 0u32 {
+        cur = emit_program_def(mut out, cur, P_MAP, si[I_MAP_VS_OFF], si[I_MAP_VS_LEN],
+            si[I_MAP_FS_OFF], si[I_MAP_FS_LEN])
+        si[I_MAP_PROG_READY] = 1u32
+    }
+    si[I_GL_PROGRAM] = prog
+    cur = emit_cmd(mut out, cur, OP_PROGRAM, prog, 0u32, 0u32, 0u32)
     cur = store_lights(mut out, cur, sf, vp)
     cur = store_vec3(mut out, cur, U_CAMERA_POS, [eye.x, eye.y, eye.z, 0.0f32])
     // Written even without lights: the program keeps its uniforms.
@@ -238,7 +256,7 @@ fn std_prepare(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, vp: math.Ma
     ])
     si[I_LIGHT_PROG] = u32.MAX
     si[I_LIGHT_SHADOW_PROG] = u32.MAX
-    lights_shadow_uniforms(mut si, mut out, cur, P_STD)
+    lights_shadow_uniforms(mut si, mut out, cur, prog)
 }
 
 /// The world ray of the last click, from the near plane.
@@ -528,9 +546,19 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
         cur = emit_cmd(mut out, cur, OP_BIND_SHADOW_TEX, 8u32, 0u32, 0u32, 0u32)
     }
     let has_std = false
-    for d in opaques { if d.pbr != 0u32 { has_std = true } }
-    for d in trans { if d.pbr != 0u32 { has_std = true } }
-    if has_std { cur = std_prepare(mut sf, mut si, mut out, cur, vp_post, eye) }
+    let has_map = false
+    for d in opaques {
+        if d.pbr != 0u32 {
+            if (d.pbr & PBR_MAP_MASK) != 0u32 { has_map = true } else { has_std = true }
+        }
+    }
+    for d in trans {
+        if d.pbr != 0u32 {
+            if (d.pbr & PBR_MAP_MASK) != 0u32 { has_map = true } else { has_std = true }
+        }
+    }
+    if has_std { cur = std_prepare(mut sf, mut si, mut out, cur, vp_post, eye, P_STD) }
+    if has_map { cur = std_prepare(mut sf, mut si, mut out, cur, vp_post, eye, P_MAP) }
     let prog0 = simple_program(si)
     if si[I_GL_PROGRAM] != prog0 {
         si[I_GL_PROGRAM] = prog0
