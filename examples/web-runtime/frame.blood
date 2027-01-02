@@ -489,6 +489,7 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
             }
         }
         let r = 0u64
+        let run = 0u64
         while r < made.glass.len() {
             match made.glass[r] {
                 .Classic { index } => {
@@ -507,7 +508,9 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
                             lit = true
                         }
                     }
-                    cur = store_emit_batch(mut sf, mut si, mut out, cur, batch, STORE_SLOT_GLASS, true)
+                    cur = store_emit_batch(mut sf, mut si, mut out, cur, batch,
+                        STORE_SLOT_GLASS_BASE + run.to_u32(), batch.fresh)
+                    run += 1u64
                 }
             }
             r += 1u64
@@ -551,9 +554,12 @@ fn store_normal_pass(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, made:
         cur = store_emit_batch(mut sf, mut si, mut out, cur, batch, STORE_SLOT_TIED, true)
     }
     let r = 0u64
+    let run = 0u64
     while r < made.glass.len() {
         if made.glass[r] is .Run { batch } {
-            cur = store_emit_batch(mut sf, mut si, mut out, cur, batch, STORE_SLOT_GLASS, true)
+            cur = store_emit_batch(mut sf, mut si, mut out, cur, batch,
+                STORE_SLOT_GLASS_BASE + run.to_u32(), batch.fresh)
+            run += 1u64
         }
         r += 1u64
     }

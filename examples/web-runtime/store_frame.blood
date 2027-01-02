@@ -26,8 +26,10 @@ pub const I_STORE_PROG_READY: u64 = 8406u64
 
 /// First buffer slot of the per-geometry instance buffers.
 pub const STORE_SLOT_BASE: u32 = 64u32
-/// Buffer slot shared by the transparent runs.
+/// Buffer slot shared by the transparent runs of the GLB path.
 pub const STORE_SLOT_GLASS: u32 = 100u32
+/// First buffer slot of the persistent per-run transparent buffers.
+pub const STORE_SLOT_GLASS_BASE: u32 = 512u32
 /// Buffer slot shared by the runs that keep their order.
 pub const STORE_SLOT_TIED: u32 = 101u32
 /// Ordered transparent runs per pass before they are merged by geometry.
@@ -303,6 +305,68 @@ pub fn store_emit_uploads(mut si: [u32], mut out: [u32], p: u64,
     cur
 }
 
+/// Signature of the transparent ordering inputs.
+fn store_glass_sig(s: MeshStore, si: [u32], view: math.Mat4, stage: u64, lost: bool,
+                   classic_depths: [f32], gltf: bool) -> u64 {
+    let h = store_mask_hash(0xcbf29ce484222325u64, s.mask_sig.to_u32())
+    let h = store_mask_hash(h, (s.mask_sig >> 32u64).to_u32())
+    let h = store_mask_hash(h, s.state_ver.to_u32())
+    let h = store_mask_hash(h, (s.state_ver >> 32u64).to_u32())
+    let h = store_mask_hash(h, s.layout_ver)
+    let h = store_mask_hash(h, s.chunks.len().to_u32())
+    let h = store_mask_hash(h, stage.to_u32())
+    let h = store_mask_hash(h, if lost { 1u32 } else { 0u32 })
+    let h = store_mask_hash(h, if gltf { 1u32 } else { 0u32 })
+    let h = store_mask_hash(h, si[I_GLTF_LOADED])
+    let h = store_mask_hash(h, si[I_GLTF_DRAW_COUNT])
+    let h = store_mask_hash(h, classic_depths.len().to_u32())
+    let axes = [view.x_axis, view.y_axis, view.z_axis, view.w_axis]
+    for a in axes {
+        h = store_mask_hash(h, std.f32.to_bits(a.x))
+        h = store_mask_hash(h, std.f32.to_bits(a.y))
+        h = store_mask_hash(h, std.f32.to_bits(a.z))
+        h = store_mask_hash(h, std.f32.to_bits(a.w))
+    }
+    let i = 0u64
+    while i < classic_depths.len() {
+        h = store_mask_hash(h, std.f32.to_bits(classic_depths[i]))
+        i += 1u64
+    }
+    h
+}
+
+fn store_glass_before(a: StoreGlass, b: StoreGlass) -> bool {
+    if a.depth > b.depth { true }
+    else if a.depth < b.depth { false }
+    else { a.id < b.id }
+}
+
+/// Sorts transparents back-to-front; an almost sorted list from the previous
+/// frame only shifts the few elements whose depth crossed.
+fn store_glass_sort(mut g: Vec<StoreGlass>, almost: bool) {
+    if almost {
+        let i = 1u64
+        while i < g.len() {
+            let item = g[i]
+            let j = i
+            while j > 0u64 && store_glass_before(item, g[j - 1u64]) {
+                g[j] = g[j - 1u64]
+                j -= 1u64
+            }
+            g[j] = item
+            i += 1u64
+        }
+    } else {
+        g.sort_by { (a, b) -> std.Ordering =>
+            if a.depth > b.depth { std.Ordering.Less }
+            else if a.depth < b.depth { std.Ordering.Greater }
+            else if a.id < b.id { std.Ordering.Less }
+            else if a.id > b.id { std.Ordering.Greater }
+            else { std.Ordering.Equal }
+        }
+    }
+}
+
 /// Culls the store into `db` from `stage`; `gltf` plans GLB instances.
 pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u64,
                   gltf: bool, frustum: cherry3d.render.Frustum, view: math.Mat4,
@@ -467,38 +531,125 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
         g += 1u64
     }
     at = store_tied_runs(mut s, si, mut plan, mut db, at, gltf, frustum)
-    s.glass.clear()
-    let c = s.glass_chunks
-    while c < s.chunks.len() {
-        let mask = s.mask_cache[c]
-        let chunk = s.chunks[c]
-        let i = 0u64
-        while i < chunk.count {
-            if (mask & (1u64 << i)) != 0u64
-                && store_drawable(si, s.geom[s.id_of[chunk.start + i].to_u64()], gltf) {
-                let slot = chunk.start + i
-                let id = s.id_of[slot]
-                // The translation column of the record: floats 9, 10 and 11.
-                let row = std.simd.f32x4.load(s.records, slot * STORE_RECORD + 32u64)
-                let t = math.Vec3.new(std.simd.f32x4.lane(row, 1u64),
-                    std.simd.f32x4.lane(row, 2u64), std.simd.f32x4.lane(row, 3u64))
-                let vp = math.Mat4.transform_point3(view, t)
-                s.glass.push(StoreGlass {
-                    depth: -vp.z, id, slot: slot.to_u32(), geom: s.geom[id.to_u64()],
-                })
+    let glass_sig = store_glass_sig(s, si, view, stage, lost, classic_depths, gltf)
+    let cache_hit = !gltf && s.glass_valid && s.glass_sig == glass_sig
+    if cache_hit {
+        for st in s.glass_steps {
+            match st {
+                .Classic { index } => plan.glass.push(.Classic { index }),
+                .Run { batch } => plan.glass.push(.Run { batch: StoreBatch {
+                    geom: batch.geom, off: batch.off, count: batch.count, fresh: false,
+                } }),
             }
-            i += 1u64
         }
-        c += 1u64
+        plan.runs = s.glass_runs
+    } else {
+        let use_prev = !gltf && s.glass_valid && s.glass_prev_layout == s.layout_ver
+        s.glass.clear()
+        if use_prev {
+            let n = s.len()
+            let glass_start = if s.glass_chunks < s.chunks.len() {
+                s.chunks[s.glass_chunks].start
+            } else { n }
+            let gcount = n - glass_start
+            s.glass_mark.clear()
+            while s.glass_mark.len() < gcount { s.glass_mark.push(0u8) }
+            let pi = 0u64
+            while pi < s.glass_prev.len() {
+                let old = s.glass_prev[pi]
+                let slot = old.slot.to_u64()
+                let c = s.chunk_of[slot].to_u64()
+                let mask = s.mask_cache[c]
+                let bit = 1u64 << (slot - s.chunks[c].start)
+                if (mask & bit) != 0u64 && store_drawable(si, old.geom, gltf) {
+                    let row = std.simd.f32x4.load(s.records, slot * STORE_RECORD + 32u64)
+                    let t = math.Vec3.new(std.simd.f32x4.lane(row, 1u64),
+                        std.simd.f32x4.lane(row, 2u64), std.simd.f32x4.lane(row, 3u64))
+                    let vp = math.Mat4.transform_point3(view, t)
+                    let id = s.id_of[slot]
+                    s.glass.push(StoreGlass {
+                        depth: -vp.z, id, slot: slot.to_u32(), geom: s.geom[id.to_u64()],
+                    })
+                    s.glass_mark[slot - glass_start] = 1u8
+                }
+                pi += 1u64
+            }
+            let c = s.glass_chunks
+            while c < s.chunks.len() {
+                let mask = s.mask_cache[c]
+                let chunk = s.chunks[c]
+                let i = 0u64
+                while i < chunk.count {
+                    if (mask & (1u64 << i)) != 0u64 {
+                        let slot = chunk.start + i
+                        if s.glass_mark[slot - glass_start] == 0u8
+                            && store_drawable(si, s.geom[s.id_of[slot].to_u64()], gltf) {
+                            let id = s.id_of[slot]
+                            let row = std.simd.f32x4.load(s.records, slot * STORE_RECORD + 32u64)
+                            let t = math.Vec3.new(std.simd.f32x4.lane(row, 1u64),
+                                std.simd.f32x4.lane(row, 2u64), std.simd.f32x4.lane(row, 3u64))
+                            let vp = math.Mat4.transform_point3(view, t)
+                            s.glass.push(StoreGlass {
+                                depth: -vp.z, id, slot: slot.to_u32(), geom: s.geom[id.to_u64()],
+                            })
+                        }
+                    }
+                    i += 1u64
+                }
+                c += 1u64
+            }
+            store_glass_sort(mut s.glass, true)
+        } else {
+            let c = s.glass_chunks
+            while c < s.chunks.len() {
+                let mask = s.mask_cache[c]
+                let chunk = s.chunks[c]
+                let i = 0u64
+                while i < chunk.count {
+                    if (mask & (1u64 << i)) != 0u64
+                        && store_drawable(si, s.geom[s.id_of[chunk.start + i].to_u64()], gltf) {
+                        let slot = chunk.start + i
+                        let id = s.id_of[slot]
+                        // The translation column of the record: floats 9, 10 and 11.
+                        let row = std.simd.f32x4.load(s.records, slot * STORE_RECORD + 32u64)
+                        let t = math.Vec3.new(std.simd.f32x4.lane(row, 1u64),
+                            std.simd.f32x4.lane(row, 2u64), std.simd.f32x4.lane(row, 3u64))
+                        let vp = math.Mat4.transform_point3(view, t)
+                        s.glass.push(StoreGlass {
+                            depth: -vp.z, id, slot: slot.to_u32(), geom: s.geom[id.to_u64()],
+                        })
+                    }
+                    i += 1u64
+                }
+                c += 1u64
+            }
+            store_glass_sort(mut s.glass, false)
+        }
+        let reuse_runs = !gltf && s.glass_valid && s.glass_prev_layout == s.layout_ver
+            && s.glass_prev_ver == s.state_ver && !lost
+        let new_sigs = Vec.new<u64>()
+        at = store_interleave(s, mut plan, mut db, at, classic_depths, gltf, reuse_runs,
+            s.glass_run_sigs.view_of(), mut new_sigs)
+        if !gltf {
+            s.glass_prev.clear()
+            for gg in s.glass { s.glass_prev.push(gg) }
+            s.glass_run_sigs = new_sigs
+            s.glass_prev_ver = s.state_ver
+            s.glass_prev_layout = s.layout_ver
+            s.glass_steps.clear()
+            for st in plan.glass {
+                match st {
+                    .Classic { index } => s.glass_steps.push(.Classic { index }),
+                    .Run { batch } => s.glass_steps.push(.Run { batch: StoreBatch {
+                        geom: batch.geom, off: batch.off, count: batch.count, fresh: false,
+                    } }),
+                }
+            }
+            s.glass_runs = plan.runs
+            s.glass_sig = glass_sig
+            s.glass_valid = true
+        }
     }
-    s.glass.sort_by { (a, b) -> std.Ordering =>
-        if a.depth > b.depth { std.Ordering.Less }
-        else if a.depth < b.depth { std.Ordering.Greater }
-        else if a.id < b.id { std.Ordering.Less }
-        else if a.id > b.id { std.Ordering.Greater }
-        else { std.Ordering.Equal }
-    }
-    store_interleave(s, mut plan, mut db, at, classic_depths)
     plan
 }
 
@@ -562,7 +713,8 @@ fn store_tied_batch(geom: u32, first: u64, end: u64) -> StoreBatch {
 /// Merges the sorted store transparents with the classic ones (classic first
 /// on equal depth) and splits them into runs of equal geometry.
 fn store_interleave(s: MeshStore, mut plan: StorePlan, mut db: [u8], start: u64,
-                    classic_depths: [f32]) {
+                    classic_depths: [f32], gltf: bool, reuse_runs: bool,
+                    prev_sigs: [u64], mut new_sigs: Vec<u64>) -> u64 {
     let at = start
     let k = 0u64
     let c = 0u64
@@ -574,14 +726,29 @@ fn store_interleave(s: MeshStore, mut plan: StorePlan, mut db: [u8], start: u64,
         }
         let geom = s.glass[k].geom
         let first = at
+        let k0 = k
+        let sig = store_mask_hash(0xcbf29ce484222325u64, geom)
+        let sig = sig
         while k < n && s.glass[k].geom == geom
             && (c >= classic_depths.len() || classic_depths[c] < s.glass[k].depth) {
-            store_copy(s, mut db, at, s.glass[k].slot.to_u64(), 1u64)
-            at += STORE_RECORD
+            sig = store_mask_hash(sig, s.glass[k].slot)
             k += 1u64
         }
+        let count = k - k0
+        let run_idx = plan.runs
+        let fresh = gltf || !reuse_runs || run_idx >= prev_sigs.len()
+            || prev_sigs[run_idx] != sig
+        if fresh {
+            let j = k0
+            while j < k {
+                store_copy(s, mut db, at, s.glass[j].slot.to_u64(), 1u64)
+                at += STORE_RECORD
+                j += 1u64
+            }
+        }
+        new_sigs.push(sig)
         plan.glass.push(.Run { batch: StoreBatch {
-            geom, off: first, count: ((at - first) / STORE_RECORD).to_u32(), fresh: true,
+            geom, off: first, count: count.to_u32(), fresh,
         } })
         plan.runs += 1u64
     }
@@ -590,17 +757,34 @@ fn store_interleave(s: MeshStore, mut plan: StorePlan, mut db: [u8], start: u64,
     let geom = 0u32
     while k < n && geom < STORE_GEOMS {
         let first = at
+        let sig = store_mask_hash(0xcbf29ce484222325u64, geom)
+        let sig = sig
+        let count = 0u64
         let j = k
         while j < n {
             if s.glass[j].geom == geom {
-                store_copy(s, mut db, at, s.glass[j].slot.to_u64(), 1u64)
-                at += STORE_RECORD
+                sig = store_mask_hash(sig, s.glass[j].slot)
+                count += 1u64
             }
             j += 1u64
         }
-        if at > first {
+        if count > 0u64 {
+            let run_idx = plan.runs
+            let fresh = gltf || !reuse_runs || run_idx >= prev_sigs.len()
+                || prev_sigs[run_idx] != sig
+            if fresh {
+                let j2 = k
+                while j2 < n {
+                    if s.glass[j2].geom == geom {
+                        store_copy(s, mut db, at, s.glass[j2].slot.to_u64(), 1u64)
+                        at += STORE_RECORD
+                    }
+                    j2 += 1u64
+                }
+            }
+            new_sigs.push(sig)
             plan.glass.push(.Run { batch: StoreBatch {
-                geom, off: first, count: ((at - first) / STORE_RECORD).to_u32(), fresh: true,
+                geom, off: first, count: count.to_u32(), fresh,
             } })
             plan.runs += 1u64
         }
@@ -610,6 +794,7 @@ fn store_interleave(s: MeshStore, mut plan: StorePlan, mut db: [u8], start: u64,
         plan.glass.push(.Classic { index: c })
         c += 1u64
     }
+    at
 }
 
 /// Uploads `batch` into `slot` when `upload`, then draws it.

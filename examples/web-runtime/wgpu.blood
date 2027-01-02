@@ -339,9 +339,8 @@ fn wg_store_runs(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, made: Sto
         }
         cur = wg_upload_store(mut si, mut out, cur, STORE_SLOT_TIED, base, end - base)
     }
-    let base = u64.MAX
-    let end = 0u64
     let r = 0u64
+    let run = 0u64
     while r < made.glass.len() {
         match made.glass[r] {
             .Classic { index } => {
@@ -350,18 +349,19 @@ fn wg_store_runs(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, made: Sto
             }
             .Run { batch } => {
                 cur = wg_geometry(mut sf, mut si, mut out, cur, batch.geom)
-                if base == u64.MAX { base = batch.off }
+                let slot = STORE_SLOT_GLASS_BASE + run.to_u32()
+                if batch.fresh {
+                    cur = wg_upload_store(mut si, mut out, cur, slot, batch.off,
+                        batch.count.to_u64() * STORE_RECORD)
+                }
                 runs.push(WgRun {
-                    state: wg_state(si, 1u32), geom: batch.geom, layout: 1u32, slot: STORE_SLOT_GLASS,
-                    first: ((batch.off - base) / STORE_RECORD).to_u32(), count: batch.count,
+                    state: wg_state(si, 1u32), geom: batch.geom, layout: 1u32, slot,
+                    first: 0u32, count: batch.count,
                 })
-                end = batch.off + batch.count.to_u64() * STORE_RECORD
+                run += 1u64
             }
         }
         r += 1u64
-    }
-    if base != u64.MAX {
-        cur = wg_upload_store(mut si, mut out, cur, STORE_SLOT_GLASS, base, end - base)
     }
     si[I_STORE_PROG_READY] = WG_STORE_READY
     cur

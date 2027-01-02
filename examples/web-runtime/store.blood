@@ -125,6 +125,18 @@ pub struct MeshStore {
     /// GLB load of cached pick shapes.
     shapes_load: u32
     glass: Vec<StoreGlass>
+    /// Previous frame's sorted transparent list (for near-sorted reordering).
+    glass_prev: Vec<StoreGlass>
+    /// Per-slot marks used while rebuilding the transparent list.
+    glass_mark: Vec<u8>
+    /// Cached transparent steps and their camera/layout signature.
+    glass_steps: Vec<StoreStep>
+    glass_runs: u64
+    glass_sig: u64
+    glass_valid: bool
+    glass_prev_ver: u64
+    glass_prev_layout: u32
+    glass_run_sigs: Vec<u64>
     /// Last camera/layout signature of the cached chunk masks.
     mask_sig: u64
     /// Whether `mask_cache` matches `mask_sig`.
@@ -177,6 +189,15 @@ fn store_new() -> MeshStore {
         cast_max: [0.0f32, 0.0f32, 0.0f32],
         shapes_load: 0u32,
         glass: Vec.new<StoreGlass>(),
+        glass_prev: Vec.new<StoreGlass>(),
+        glass_mark: Vec.new<u8>(),
+        glass_steps: Vec.new<StoreStep>(),
+        glass_runs: 0u64,
+        glass_sig: 0u64,
+        glass_valid: false,
+        glass_prev_ver: 0u64,
+        glass_prev_layout: 0u32,
+        glass_run_sigs: Vec.new<u64>(),
         mask_sig: 0u64,
         mask_valid: false,
         mask_cache: Vec.new<u64>(),

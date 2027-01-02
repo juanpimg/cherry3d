@@ -231,6 +231,30 @@ fn store_uploads(out: [u32]) -> Vec<u32> {
     found
 }
 
+/// `(a, slot, bytes, off)` of every instance upload command.
+fn store_upload_cmds(out: [u32]) -> Vec<(u32, u32, u32, u32)> {
+    let found = Vec.new<(u32, u32, u32, u32)>()
+    let p = CMD_FIRST
+    while p < out[CMD_WORDS].to_u64() {
+        let op = out[p]
+        let c = out[p + 3u64]
+        if op == OP_UPLOAD_DB {
+            found.push((out[p + 1u64], out[p + 2u64], c, out[p + 4u64]))
+        }
+        p += CMD_HEADER
+        if op == OP_UNIFORM_MAT4 { p += 16u64 }
+        else if op == OP_UNIFORM_MAT3 { p += 12u64 }
+        else if op == OP_UNIFORM_VEC4 || op == OP_UNIFORM_VEC3 { p += 4u64 }
+        else if op == OP_UPLOAD { p += (c.to_u64() + 3u64) / 4u64 }
+        else if op == OP_PROGRAM_DEF { p += 1u64 }
+    }
+    found
+}
+
+fn store_bind(mut rig: StoreRig) needs { SlicePtr } {
+    store_bind_ptr(mut rig.si)
+}
+
 /// A spread of `n` meshes over a wide plane, most of it off camera.
 fn store_field(mut rig: StoreRig, n: u32) {
     let store = store_open(mut rig.si)
@@ -548,4 +572,119 @@ test "web_runtime store: chunk masks are reused until camera, layout, movement, 
     let s = store_open(mut rig.si)
     assert s.mask_rounds > rounds
     store_close(mut rig.si, move s)
+}
+
+test "web_runtime store: direct uploads read records and group dirty ranges" {
+    let rig = store_rig()
+    let store = store_open(mut rig.si)
+    let i = 0u32
+    while i < 4u32 {
+        let x = i.to_f32() - 1.5f32
+        let _ = store.add(rig.sf, rig.si, 0u32, 0u32, store_at(x, 0.0f32, 0.0f32))
+        i += 1u32
+    }
+    store_close(mut rig.si, move store)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    let ups = store_upload_cmds(rig.out)
+    assert ups.len() == 1u64
+    assert (ups[0u64].0 & 4u32) == 0u32
+    // Static frame: no upload at all.
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    assert store_upload_cmds(rig.out).len() == 0u64
+
+    // Move one mesh: only its 64-byte range is uploaded from the record buffer.
+    let s = store_open(mut rig.si)
+    let slot1 = s.slot_of[1u64].to_u64()
+    let ptr = s.records_ptr
+    store_close(mut rig.si, move s)
+    let moved = store_open(mut rig.si)
+    moved.set_matrix(1u32, store_at(0.0f32, 0.25f32, 0.0f32))
+    store_close(mut rig.si, move moved)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    let ups = store_upload_cmds(rig.out)
+    assert ups.len() == 1u64
+    assert (ups[0u64].0 & 4u32) != 0u32
+    assert (ups[0u64].0 & 8u32) != 0u32
+    assert (ups[0u64].0 >> 4u32) == (slot1 * STORE_RECORD).to_u32()
+    assert ups[0u64].2 == 64u32
+    assert ups[0u64].3 == (ptr + slot1 * STORE_RECORD).to_u32()
+
+    // Two adjacent slots move: their dirty ranges merge into one upload.
+    let s = store_open(mut rig.si)
+    let ida = u32.MAX
+    let idb = u32.MAX
+    let k = 0u32
+    while k < 4u32 && ida == u32.MAX {
+        let ka = s.slot_of[k.to_u64()]
+        let j = 0u32
+        while j < 4u32 {
+            if s.slot_of[j.to_u64()] == ka + 1u32 { ida = k; idb = j }
+            j += 1u32
+        }
+        k += 1u32
+    }
+    assert ida != u32.MAX && idb != u32.MAX
+    let sa = s.slot_of[ida.to_u64()].to_u64()
+    store_close(mut rig.si, move s)
+    let both = store_open(mut rig.si)
+    both.set_matrix(ida, store_at(0.0f32, 0.5f32, 0.0f32))
+    both.set_matrix(idb, store_at(0.0f32, 0.6f32, 0.0f32))
+    store_close(mut rig.si, move both)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    let ups = store_upload_cmds(rig.out)
+    assert ups.len() == 1u64
+    assert ups[0u64].2 == 128u32
+    assert (ups[0u64].0 >> 4u32) == (sa * STORE_RECORD).to_u32()
+
+    // Lost context: one full direct upload of the whole group.
+    invalidate_gl_cache(mut rig.si)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    let ups = store_upload_cmds(rig.out)
+    assert ups.len() == 1u64
+    assert (ups[0u64].0 & 4u32) != 0u32
+    assert (ups[0u64].0 & 8u32) == 0u32
+    assert ups[0u64].2 == 4u32 * STORE_RECORD.to_u32()
+}
+
+test "web_runtime store: transparent order and uploads are cached until camera or objects change" {
+    let rig = store_rig()
+    let store = store_open(mut rig.si)
+    let zs = [-3.0f32, -2.0f32, -1.0f32, 1.0f32, 2.0f32, 3.0f32]
+    let i = 0u32
+    while i < 6u32 {
+        let _ = store.add(rig.sf, rig.si, i % 2u32, 2u32, store_at(0.0f32, 0.0f32, zs[i.to_u64()]))
+        i += 1u32
+    }
+    store_close(mut rig.si, move store)
+    let _ = store_frame(mut rig)
+    let draws0 = store_draws(rig.out)
+    assert draws0.len() == 6u64
+    assert store_upload_cmds(rig.out).len() == 6u64
+    let _ = store_frame(mut rig)
+    assert store_upload_cmds(rig.out).len() == 0u64
+    let draws1 = store_draws(rig.out)
+    assert draws1.len() == draws0.len()
+    let i = 0u64
+    while i < draws0.len() { assert draws0[i] == draws1[i]; i += 1u64 }
+
+    // Camera change from the other side reverses the order and re-uploads.
+    rig.sf[F_CAM_YAW] = 3.14159265f32
+    let _ = store_frame(mut rig)
+    assert store_upload_cmds(rig.out).len() > 0u64
+    let _ = store_frame(mut rig)
+    assert store_upload_cmds(rig.out).len() == 0u64
+
+    // Moving one transparent changes the order/contents and re-uploads.
+    let moved = store_open(mut rig.si)
+    moved.set_matrix(0u32, store_at(0.0f32, 0.0f32, -5.0f32))
+    store_close(mut rig.si, move moved)
+    let _ = store_frame(mut rig)
+    assert store_upload_cmds(rig.out).len() > 0u64
+    let _ = store_frame(mut rig)
+    assert store_upload_cmds(rig.out).len() == 0u64
 }
