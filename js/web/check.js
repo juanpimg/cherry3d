@@ -42,12 +42,12 @@ function screenBox(mesh, project, near, width, height) {
 
 /** Share of sampled pixels that differ from the clear color (the top-left
  *  pixel when `clear` is unknown), plus the average color of those that do. */
-function samplePixels(canvas, clear) {
-  const w = 160, h = Math.max(1, Math.round(160 * canvas.height / canvas.width));
+function samplePixels(source, clear) {
+  const w = 160, h = Math.max(1, Math.round(160 * source.height / source.width));
   const copy = document.createElement('canvas');
   copy.width = w; copy.height = h;
   const ctx = copy.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(canvas, 0, 0, w, h);
+  ctx.drawImage(source, 0, 0, w, h);
   const data = ctx.getImageData(0, 0, w, h).data;
   const back = clear ?? data.slice(0, 3);
   let drawn = 0, uniform = true;
@@ -62,6 +62,20 @@ function samplePixels(canvas, clear) {
   return { uniform, drawn: drawn / (w * h), color: drawn ? sum.map(v => Math.round(v / drawn)) : null };
 }
 
+/** Draws one frame and returns something drawImage() accepts with its pixels. */
+async function renderedFrame(app, canvas, time) {
+  // Rendering and reading in the same task works on both backends.
+  app.frame(time);
+  if (app.backend !== 'webgpu') return canvas;
+  // drawImage() of a WebGPU canvas comes out empty in headless Chrome.
+  const pixels = await app.bridge.readPixels();
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+  const copy = document.createElement('canvas');
+  copy.width = canvas.width; copy.height = canvas.height;
+  copy.getContext('2d').putImageData(new ImageData(pixels, copy.width, copy.height), 0, 0);
+  return copy;
+}
+
 /** `scene` is the read-only view of the app that api.js hands over. */
 export async function inspectScene(app, scene) {
   await app.whenReady();
@@ -74,9 +88,7 @@ export async function inspectScene(app, scene) {
     if (!mesh.visible) return { ...who, visible: false, onScreen: false };
     return { ...who, visible: true, ...screenBox(mesh, project, camera.near, width, height) };
   });
-  // Rendering and reading in the same task works on WebGL2 and WebGPU.
-  app.frame(scene.time());
-  const pixels = samplePixels(canvas, scene.clearBytes());
+  const pixels = samplePixels(await renderedFrame(app, canvas, scene.time()), scene.clearBytes());
   const problems = [];
   if (pixels.uniform || pixels.drawn < 0.001)
     problems.push('nothing is visible: the frame is a single color. Check that you created meshes, '

@@ -33,7 +33,7 @@ if [ ! -d "$DEPS/draco-1.5.9" ]; then
     rm -f "$DEPS/draco.tar.gz"
 fi
 
-KTX_SHA="a8781bad05f9624edbf910b7f258cd0a4ba7d3e63b49ecc0a0ab440bf6a0a245"
+KTX_SHA="9412cb45045a503005acd47d98f9e8b47154634a50b4df21e17a1dfa8971d323"
 if [ ! -d "$DEPS/KTX-Software-4.4.2/external/basisu/transcoder" ]; then
     echo "build-codecs: downloading KTX-Software 4.4.2 (Basis Universal)"
     curl -fL --retry 2 --max-time 300 -o "$DEPS/ktx.tar.gz" \
