@@ -15,7 +15,7 @@
 
 Contexto local: [examples/web-runtime/AGENTS.md](../../examples/web-runtime/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 730 items en 39 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 731 items en 39 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `examples/web-runtime/abi.blood`
 
@@ -382,7 +382,8 @@ Number of meshes in the scene.
 ### `pub const I_MESH_PBR_BASE: u64`
 
 Per-mesh standard material word: 0 for a flat material, otherwise
-`PBR_STD | metalness << 16 | roughness << 8` (unorm8 each).
+`PBR_STD | metalness << 16 | roughness << 8 | map` (unorm8 each; `map` is the
+1-based image of the colour texture, 0 for none).
 
 ### `pub const I_MESH_VISIBLE_BASE: u64`
 
@@ -476,6 +477,10 @@ Base of the packed draw records in the command output.
 ### `pub const OUT_OPAQUE_COUNT: u64`
 
 Number of opaque draws in the command header.
+
+### `pub const PBR_MAP_MASK: u32`
+
+Image bits of the mesh PBR word.
 
 ### `pub const PBR_STD: u32`
 

@@ -49,6 +49,8 @@ export type StandardMaterialSpec = {
   roughness?: number;
   /** 0..1, default 0. */
   metalness?: number;
+  /** Colour texture from `app.texture()`; box, sphere and plane only. */
+  map?: number;
 };
 /** Unknown options throw. `geometry` or one of `box`/`sphere`/`plane`/`custom`;
  *  the default is a 1x1x1 box. A plane lies in XY facing +Z: rotate it by
@@ -60,6 +62,8 @@ export type MeshSpec = {
   /** Either one makes a standard (metallic-roughness) material; full runtime. */
   roughness?: number;
   metalness?: number;
+  /** Id from `await app.texture(url)`; in `createScene` objects, the URL. */
+  map?: number | string;
   size?: Vec3;
   box?: Vec3;
   sphere?: [radius?: number, widthSegments?: number, heightSegments?: number];
@@ -218,6 +222,8 @@ export interface Cherry3D {
   df(): Float32Array;
   /** Explicit geometry stays pinned until `disposeGeometry(id)`. */
   geometry(spec: GeometrySpec): number;
+  /** Loads an image as a colour texture (full runtime); pass the id as `map`. */
+  texture(source: string | ImageBitmapSource): Promise<number>;
   /** Explicit material stays pinned until `disposeMaterial(id)`. */
   material(color?: Color | StandardMaterialSpec): number;
   /** Built-in geometries are shared; mesh dispose frees only implicit resources. */
