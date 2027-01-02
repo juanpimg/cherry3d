@@ -772,15 +772,22 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
       i += 5;
       if (op === OP_UPLOAD || op === OP_UPLOAD_REF) {
         // Inline payload (`d` = word in `out`) or a range of `db` (`d` = byte).
-        const size = (c + 3) & ~3, from = op === OP_UPLOAD ? 4 * (base + d) : state.db + d;
-        const usage = (a === 1 ? GPUBufferUsage.VERTEX : GPUBufferUsage.INDEX) | GPUBufferUsage.COPY_DST;
+        // Target in `a & 3`: 1 vertices, 2 u32 indices, 3 u16 indices.
+        // OP_UPLOAD_REF flags: bit 2 absolute source, bit 3 range update at
+        // byte offset `a >>> 4`.
+        const size = (c + 3) & ~3, ref = op === OP_UPLOAD_REF;
+        const direct = ref && (a & 4) !== 0, ranged = ref && (a & 8) !== 0;
+        const from = op === OP_UPLOAD ? 4 * (base + d) : (direct ? d : state.db + d);
+        const dst = ranged ? (a >>> 4) : 0, need = ranged ? dst + size : size;
+        const target = ref ? (a & 3) : a;
+        const usage = (target === 1 ? GPUBufferUsage.VERTEX : GPUBufferUsage.INDEX) | GPUBufferUsage.COPY_DST;
         // Instance records that move are written again every frame: reuse the buffer.
-        if (!(buffers[b]?.size >= size && buffers[b].usage === usage)) {
+        if (!(buffers[b]?.size >= need && buffers[b].usage === usage)) {
           gpu.release(buffers[b]);
-          buffers[b] = gpu.buffer(size, usage);
+          buffers[b] = gpu.buffer(need, usage);
         }
-        device.queue.writeBuffer(buffers[b], 0, memory, from, size);
-        buffers[b].indexType = a === 3 ? 'uint16' : 'uint32';
+        device.queue.writeBuffer(buffers[b], dst, memory, from, size);
+        buffers[b].indexType = target === 3 ? 'uint16' : 'uint32';
         if (op === OP_UPLOAD) i += size >>> 2;
       } else if (op === WG_FRAME) {
         device.queue.writeBuffer(gpu.frameUniform, 0, memory, 4 * (base + a), 4 * b);

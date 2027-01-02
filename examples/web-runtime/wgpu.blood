@@ -303,7 +303,12 @@ fn wg_geometry(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, geom: u32) 
 fn wg_store_runs(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, made: StorePlan,
                  mut runs: Vec<WgRun>, trans: Vec<DrawRec>, first_trans: u64) -> u64 {
     let opaque = wg_state(si, 0u32)
-    let cur = p
+    let mut_cur = p
+    if !made.uploads.is_empty() {
+        si[I_WG_BUNDLE] = 0u32
+        mut_cur = store_emit_uploads(mut si, mut out, mut_cur, made.uploads.view_of())
+    }
+    let cur = mut_cur
     for batch in made.opaque {
         cur = wg_geometry(mut sf, mut si, mut out, cur, batch.geom)
         let slot = STORE_SLOT_BASE + batch.geom

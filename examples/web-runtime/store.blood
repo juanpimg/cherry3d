@@ -30,6 +30,8 @@ pub const STORE_ID_MASK: u64 = 0x3FFFFFFu64
 pub const STORE_RECORD: u64 = 64u64
 /// Meshes per culling chunk (one visibility bit each).
 pub const STORE_CHUNK: u64 = 64u64
+/// f32 words per mesh bounds: centre vec4 + extent vec4 (16-byte aligned).
+pub const STORE_BOX: u64 = 8u64
 /// Fewest frames between two regroupings forced by inflated chunk bounds.
 pub const STORE_REGROUP_FRAMES: u32 = 30u32
 
@@ -66,6 +68,8 @@ pub struct StoreChunk {
     moved: bool
     /// A record changed since last upload.
     changed: bool
+    /// Slots whose record changed since last upload.
+    dirty: u64
 }
 
 /// One visible transparent mesh of the current frame.
@@ -85,6 +89,8 @@ pub struct MeshStore {
     slot_of: Vec<u32>
     id_of: Vec<u32>
     records: Vec<u8>
+    /// Absolute wasm address of `records`, refreshed once per frame.
+    records_ptr: u64
     boxes: Vec<f32>
     local: Vec<f32>
     colors: Vec<f32>
@@ -148,6 +154,7 @@ fn store_new() -> MeshStore {
         slot_of: Vec.new<u32>(),
         id_of: Vec.new<u32>(),
         records: Vec.new<u8>(),
+        records_ptr: 0u64,
         boxes: Vec.new<f32>(),
         local: Vec.filled<f32>(STORE_GEOMS.to_u64() * 6u64, 0.0f32),
         colors: Vec.new<f32>(),
@@ -256,7 +263,7 @@ fn store_push(mut s: MeshStore, geom: u32, material: u32, m: math.Mat4,
     s.id_of.push(id)
     s.records.resize_u8((n + 1u64) * STORE_RECORD, 0u8)
     let k = 0u64
-    while k < 6u64 {
+    while k < STORE_BOX {
         s.boxes.push(0.0f32)
         k += 1u64
     }
@@ -293,13 +300,24 @@ pub fn MeshStore.set_matrix(mut s: MeshStore, id: u32, m: math.Mat4) {
     let ex = s.local[g + 3u64]
     let ey = s.local[g + 4u64]
     let ez = s.local[g + 5u64]
-    let b = slot * 6u64
-    s.boxes[b] = x.x * cx + y.x * cy + z.x * cz + w.x
-    s.boxes[b + 1u64] = x.y * cx + y.y * cy + z.y * cz + w.y
-    s.boxes[b + 2u64] = x.z * cx + y.z * cy + z.z * cz + w.z
-    s.boxes[b + 3u64] = std.f32.abs(x.x) * ex + std.f32.abs(y.x) * ey + std.f32.abs(z.x) * ez
-    s.boxes[b + 4u64] = std.f32.abs(x.y) * ex + std.f32.abs(y.y) * ey + std.f32.abs(z.y) * ez
-    s.boxes[b + 5u64] = std.f32.abs(x.z) * ex + std.f32.abs(y.z) * ey + std.f32.abs(z.z) * ez
+    let xc = std.simd.f32x4.from_array([x.x, x.y, x.z, 0.0f32])
+    let yc = std.simd.f32x4.from_array([y.x, y.y, y.z, 0.0f32])
+    let zc = std.simd.f32x4.from_array([z.x, z.y, z.z, 0.0f32])
+    let wc = std.simd.f32x4.from_array([w.x, w.y, w.z, 0.0f32])
+    let center = std.simd.f32x4.add(
+        std.simd.f32x4.add(
+            std.simd.f32x4.add(std.simd.f32x4.mul(xc, std.simd.f32x4.splat(cx)),
+                std.simd.f32x4.mul(yc, std.simd.f32x4.splat(cy))),
+            std.simd.f32x4.mul(zc, std.simd.f32x4.splat(cz))),
+        wc)
+    let extent = std.simd.f32x4.add(
+        std.simd.f32x4.add(
+            std.simd.f32x4.mul(std.simd.f32x4.abs(xc), std.simd.f32x4.splat(ex)),
+            std.simd.f32x4.mul(std.simd.f32x4.abs(yc), std.simd.f32x4.splat(ey))),
+        std.simd.f32x4.mul(std.simd.f32x4.abs(zc), std.simd.f32x4.splat(ez)))
+    let b = slot * STORE_BOX
+    std.simd.f32x4.store_slice(center, mut s.boxes, b)
+    std.simd.f32x4.store_slice(extent, mut s.boxes, b + 4u64)
     s.touched = true
     s.state_ver += 1u64
     if s.geom[id.to_u64()] >= STORE_GLTF_GEOM { s.cast_stale = true }
@@ -312,6 +330,7 @@ pub fn MeshStore.set_matrix(mut s: MeshStore, id: u32, m: math.Mat4) {
         let c = s.chunk_of[slot].to_u64()
         s.chunks[c].moved = true
         s.chunks[c].changed = true
+        s.chunks[c].dirty = s.chunks[c].dirty | (1u64 << (slot - s.chunks[c].start))
     }
 }
 
@@ -507,7 +526,7 @@ fn store_codes(s: MeshStore) -> Vec<u64> {
     while slot < n {
         let a = 0u64
         while a < 3u64 {
-            let v = s.boxes[slot * 6u64 + a]
+            let v = s.boxes[slot * STORE_BOX + a]
             if v < min[a] { min[a] = v }
             if v > max[a] { max[a] = v }
             a += 1u64
@@ -521,7 +540,7 @@ fn store_codes(s: MeshStore) -> Vec<u64> {
     let codes = Vec.with_capacity<u64>(n)
     let id = 0u64
     while id < n {
-        let b = s.slot_of[id].to_u64() * 6u64
+        let b = s.slot_of[id].to_u64() * STORE_BOX
         let code = 0u64
         let a = 0u64
         while a < 3u64 {
@@ -572,18 +591,17 @@ fn store_layout(mut s: MeshStore) {
     let n = s.geom.len()
     let order = store_order(s)
     let records = Vec.filled<u8>(n * STORE_RECORD, 0u8)
-    let boxes = Vec.filled<f32>(n * 6u64, 0.0f32)
+    let boxes = Vec.filled<f32>(n * STORE_BOX, 0.0f32)
     let slot = 0u64
     while slot < n {
         let id = order[slot] & STORE_ID_MASK
         let from = s.slot_of[id].to_u64()
         records.copy_from_slice(slot * STORE_RECORD, s.records, from * STORE_RECORD,
             STORE_RECORD)
-        let b = 0u64
-        while b < 6u64 {
-            boxes[slot * 6u64 + b] = s.boxes[from * 6u64 + b]
-            b += 1u64
-        }
+        std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(s.boxes, from * STORE_BOX),
+            mut boxes, slot * STORE_BOX)
+        std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(s.boxes, from * STORE_BOX + 4u64),
+            mut boxes, slot * STORE_BOX + 4u64)
         let geom = s.geom[id]
         if geom >= STORE_GLTF_GEOM {
             // The WebGPU instance shader reads its draw record from here.
@@ -637,7 +655,7 @@ fn store_layout(mut s: MeshStore) {
             }
             s.chunks.push(StoreChunk {
                 start, count, shown, drawn: 0u64, area: 0.0f32, moved: true, changed: true,
-                min: [0.0f32, 0.0f32, 0.0f32], max: [0.0f32, 0.0f32, 0.0f32],
+                dirty: 0u64, min: [0.0f32, 0.0f32, 0.0f32], max: [0.0f32, 0.0f32, 0.0f32],
             })
             start += count
         }
@@ -658,24 +676,25 @@ fn store_layout(mut s: MeshStore) {
     s.cast_stale = true
 }
 
-/// Recomputes the bounds of chunk `c` from the boxes of its meshes.
+/// Recomputes the bounds of chunk `c` from the boxes of its meshes with
+/// four-lane min/max over the centre and extent vectors.
 fn store_bounds(mut s: MeshStore, c: u64) {
-    let min = [std.f32.INFINITY, std.f32.INFINITY, std.f32.INFINITY]
-    let max = [-std.f32.INFINITY, -std.f32.INFINITY, -std.f32.INFINITY]
+    let minv = std.simd.f32x4.splat(std.f32.INFINITY)
+    let maxv = std.simd.f32x4.splat(-std.f32.INFINITY)
     let slot = s.chunks[c].start
     let end = slot + s.chunks[c].count
     while slot < end {
-        let b = slot * 6u64
-        let a = 0u64
-        while a < 3u64 {
-            let lo = s.boxes[b + a] - s.boxes[b + 3u64 + a]
-            let hi = s.boxes[b + a] + s.boxes[b + 3u64 + a]
-            if lo < min[a] { min[a] = lo }
-            if hi > max[a] { max[a] = hi }
-            a += 1u64
-        }
+        let b = slot * STORE_BOX
+        let ctr = std.simd.f32x4.load_slice(s.boxes, b)
+        let ext = std.simd.f32x4.load_slice(s.boxes, b + 4u64)
+        minv = std.simd.f32x4.min(minv, std.simd.f32x4.sub(ctr, ext))
+        maxv = std.simd.f32x4.max(maxv, std.simd.f32x4.add(ctr, ext))
         slot += 1u64
     }
+    let min = [std.simd.f32x4.lane(minv, 0u64), std.simd.f32x4.lane(minv, 1u64),
+        std.simd.f32x4.lane(minv, 2u64)]
+    let max = [std.simd.f32x4.lane(maxv, 0u64), std.simd.f32x4.lane(maxv, 1u64),
+        std.simd.f32x4.lane(maxv, 2u64)]
     s.chunks[c].min = min
     s.chunks[c].max = max
     s.chunks[c].moved = false

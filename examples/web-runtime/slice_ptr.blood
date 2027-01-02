@@ -1,0 +1,18 @@
+namespace web_runtime
+
+/// Raw data pointer of a byte slice; linked from `slice_ptr.c` into the wasm
+/// module (no JS import).
+extern service SlicePtr {
+    fn ptr_of(bytes: [u8]) -> u64 = "c3d_slice_ptr"
+}
+
+/// Refreshes the record pointer cached in the store. The record vector lives
+/// on the wasm heap and moves when it grows; callers refresh it once per frame
+/// before building commands. Frames that rebuild the layout skip direct
+/// uploads until the next refresh.
+pub fn store_bind_ptr(mut si: [u32]) needs { SlicePtr } {
+    if !store_exists(si) { return }
+    let store = store_open(mut si)
+    store.records_ptr = SlicePtr.ptr_of(store.records.view_of())
+    store_close(mut si, move store)
+}

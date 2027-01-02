@@ -164,8 +164,8 @@ fn store_gather_casters(mut s: MeshStore, si: [u32], mut db: [u8], stage: u64) {
             ends[k] += STORE_RECORD
             let a = 0u64
             while a < 3u64 {
-                let lo = s.boxes[slot * 6u64 + a] - s.boxes[slot * 6u64 + 3u64 + a]
-                let hi = s.boxes[slot * 6u64 + a] + s.boxes[slot * 6u64 + 3u64 + a]
+                let lo = s.boxes[slot * STORE_BOX + a] - s.boxes[slot * STORE_BOX + 4u64 + a]
+                let hi = s.boxes[slot * STORE_BOX + a] + s.boxes[slot * STORE_BOX + 4u64 + a]
                 if lo < min[a] { min[a] = lo }
                 if hi > max[a] { max[a] = hi }
                 a += 1u64

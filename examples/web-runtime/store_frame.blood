@@ -53,6 +53,18 @@ pub struct ShadowCaster {
     slot: u32
 }
 
+/// One record upload. Direct uploads read the store's contiguous record
+/// buffer; ranged direct uploads update a dirty slot range in place.
+@derive(Copy)
+pub struct StoreUpload {
+    slot: u32
+    dst: u32
+    src: u32
+    bytes: u32
+    direct: bool
+    range: bool
+}
+
 /// One step of the transparent pass: a classic draw, or a store run.
 @derive(Copy)
 pub enum StoreStep {
@@ -67,6 +79,8 @@ pub struct StorePlan {
     runs: u64
     /// Order sensitive opaque meshes: runs of equal geometry in id order.
     tied: Vec<StoreBatch>
+    /// Instance buffer uploads that do not come from the gathered db staging.
+    uploads: Vec<StoreUpload>
 }
 
 /// Copies the instanced GLSL sources into `db` after the earlier shaders.
@@ -130,13 +144,13 @@ fn store_drawable(si: [u32], geom: u32, gltf: bool) -> bool {
 }
 
 fn store_sees(s: MeshStore, frustum: cherry3d.render.Frustum, slot: u64) -> bool {
-    let b = slot * 6u64
+    let b = slot * STORE_BOX
     let cx = s.boxes[b]
     let cy = s.boxes[b + 1u64]
     let cz = s.boxes[b + 2u64]
-    let ex = s.boxes[b + 3u64]
-    let ey = s.boxes[b + 4u64]
-    let ez = s.boxes[b + 5u64]
+    let ex = s.boxes[b + 4u64]
+    let ey = s.boxes[b + 5u64]
+    let ez = s.boxes[b + 6u64]
     cherry3d.render.Frustum.test_aabb(frustum, [cx - ex, cy - ey, cz - ez],
         [cx + ex, cy + ey, cz + ez])
 }
@@ -276,14 +290,31 @@ fn store_mask_sig(s: MeshStore, si: [u32], frustum: cherry3d.render.Frustum,
     h
 }
 
+/// Emits the direct/range instance uploads of a plan.
+pub fn store_emit_uploads(mut si: [u32], mut out: [u32], p: u64,
+                          uploads: [StoreUpload]) -> u64 {
+    let cur = p
+    for u in uploads {
+        let a = 1u32 | (if u.direct { 4u32 } else { 0u32 })
+            | (if u.range { 8u32 } else { 0u32 }) | (u.dst << 4u32)
+        cur = emit_cmd(mut out, cur, OP_UPLOAD_DB, a, u.slot, u.bytes, u.src)
+    }
+    if !uploads.is_empty() { si[I_GL_VAO] = u32.MAX }
+    cur
+}
+
 /// Culls the store into `db` from `stage`; `gltf` plans GLB instances.
 pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u64,
                   gltf: bool, frustum: cherry3d.render.Frustum, view: math.Mat4,
                   classic_depths: [f32]) -> StorePlan {
+    let ver_before = s.layout_ver
     store_sync(mut s, sf, si)
     // No instanced program yet (first frame or lost context): the GPU buffers
     // hold nothing.
     let lost = si[I_STORE_PROG_READY] == 0u32
+    // A layout rebuild replaces the record vector: its cached address is
+    // refreshed next frame, so this frame gathers through db as before.
+    let direct_ok = s.records_ptr != 0u64 && !gltf && s.layout_ver == ver_before
     let sig = store_mask_sig(s, si, frustum, view, stage, gltf)
     if !s.mask_valid || s.mask_sig != sig {
         s.mask_cache.clear()
@@ -300,7 +331,7 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
     }
     let plan = StorePlan {
         opaque: Vec.new<StoreBatch>(), glass: Vec.new<StoreStep>(), runs: 0u64,
-        tied: Vec.new<StoreBatch>(),
+        tied: Vec.new<StoreBatch>(), uploads: Vec.new<StoreUpload>(),
     }
     let at = stage
     let g = 0u64
@@ -312,15 +343,111 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
         }
         let fresh = lost
         let visible = 0u64
+        let all_visible = true
+        let any_change = false
         let c = group.first
         while c < group.last {
             let mask = s.mask_cache[c]
             let chunk = s.chunks[c]
+            let all = u64.MAX >> (64u64 - chunk.count)
+            if mask != all { all_visible = false }
             if mask != chunk.drawn || (chunk.changed && mask != 0u64) { fresh = true }
+            if chunk.changed || chunk.dirty != 0u64 { any_change = true }
             visible += store_bits(mask)
             c += 1u64
         }
         let start = at
+        if direct_ok && all_visible && visible > 0u64 {
+            let start_slot = s.chunks[group.first].start
+            let end_slot = s.chunks[group.last - 1u64].start
+                + s.chunks[group.last - 1u64].count
+            let total = end_slot - start_slot
+            let base = s.records_ptr + start_slot * STORE_RECORD
+            let slot = STORE_SLOT_BASE + group.geom
+            let full = lost
+            let c2 = group.first
+            while c2 < group.last {
+                let all = u64.MAX >> (64u64 - s.chunks[c2].count)
+                if s.chunks[c2].drawn != all { full = true }
+                c2 += 1u64
+            }
+            if full {
+                plan.uploads.push(StoreUpload {
+                    slot, dst: 0u32, src: base.to_u32(), bytes: (total * STORE_RECORD).to_u32(),
+                    direct: true, range: false,
+                })
+                c2 = group.first
+                while c2 < group.last {
+                    let all = u64.MAX >> (64u64 - s.chunks[c2].count)
+                    s.chunks[c2].drawn = all
+                    s.chunks[c2].changed = false
+                    s.chunks[c2].dirty = 0u64
+                    c2 += 1u64
+                }
+            } else if any_change {
+                let range_start = u64.MAX
+                let range_end = 0u64
+                c2 = group.first
+                while c2 < group.last {
+                    let chunk = s.chunks[c2]
+                    let all = u64.MAX >> (64u64 - chunk.count)
+                    let rel0 = chunk.start - start_slot
+                    if chunk.dirty == all {
+                        if range_start == u64.MAX { range_start = rel0; range_end = rel0 + chunk.count }
+                        else if range_end == rel0 { range_end += chunk.count }
+                        else {
+                            let dst = (range_start * STORE_RECORD).to_u32()
+                            let src = (base + range_start * STORE_RECORD).to_u32()
+                            plan.uploads.push(StoreUpload {
+                                slot, dst, src,
+                                bytes: ((range_end - range_start) * STORE_RECORD).to_u32(),
+                                direct: true, range: true,
+                            })
+                            range_start = rel0
+                            range_end = rel0 + chunk.count
+                        }
+                    } else if chunk.dirty != 0u64 {
+                        let i = 0u64
+                        while i < chunk.count {
+                            if (chunk.dirty & (1u64 << i)) != 0u64 {
+                                let rel = rel0 + i
+                                if range_start == u64.MAX { range_start = rel; range_end = rel + 1u64 }
+                                else if range_end == rel { range_end = rel + 1u64 }
+                                else {
+                                    let dst = (range_start * STORE_RECORD).to_u32()
+                                    let src = (base + range_start * STORE_RECORD).to_u32()
+                                    plan.uploads.push(StoreUpload {
+                                        slot, dst, src,
+                                        bytes: ((range_end - range_start) * STORE_RECORD).to_u32(),
+                                        direct: true, range: true,
+                                    })
+                                    range_start = rel
+                                    range_end = rel + 1u64
+                                }
+                            }
+                            i += 1u64
+                        }
+                    }
+                    s.chunks[c2].changed = false
+                    s.chunks[c2].dirty = 0u64
+                    c2 += 1u64
+                }
+                if range_start != u64.MAX {
+                    let dst = (range_start * STORE_RECORD).to_u32()
+                    let src = (base + range_start * STORE_RECORD).to_u32()
+                    plan.uploads.push(StoreUpload {
+                        slot, dst, src,
+                        bytes: ((range_end - range_start) * STORE_RECORD).to_u32(),
+                        direct: true, range: true,
+                    })
+                }
+            }
+            plan.opaque.push(StoreBatch {
+                geom: group.geom, off: base, count: total.to_u32(), fresh: false,
+            })
+            g += 1u64
+            continue
+        }
         if fresh {
             c = group.first
             while c < group.last {
@@ -328,6 +455,7 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
                 at = store_gather(s, mut db, at, c, mask)
                 s.chunks[c].drawn = mask
                 s.chunks[c].changed = false
+                s.chunks[c].dirty = 0u64
                 c += 1u64
             }
         }

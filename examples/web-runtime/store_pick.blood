@@ -46,13 +46,13 @@ fn store_entry(ray: math.Ray, min: [f32; 3], max: [f32; 3]) -> f32 {
 /// Where the ray enters the box of the mesh at `slot`, slightly padded so that
 /// rounding never rejects a flat mesh.
 fn store_box_entry(s: MeshStore, ray: math.Ray, slot: u64) -> f32 {
-    let b = slot * 6u64
+    let b = slot * STORE_BOX
     let min = [0.0f32, 0.0f32, 0.0f32]
     let max = [0.0f32, 0.0f32, 0.0f32]
     let a = 0u64
     while a < 3u64 {
         let c = s.boxes[b + a]
-        let e = s.boxes[b + 3u64 + a] + 1.0e-5f32 * (1.0f32 + std.f32.abs(c))
+        let e = s.boxes[b + 4u64 + a] + 1.0e-5f32 * (1.0f32 + std.f32.abs(c))
         min[a] = c - e
         max[a] = c + e
         a += 1u64

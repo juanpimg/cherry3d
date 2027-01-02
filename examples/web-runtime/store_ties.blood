@@ -27,16 +27,16 @@ fn store_can_tie(s: MeshStore, a: u64, b: u64) -> bool {
     // GLB instances are drawn per draw (one instanced call per primitive), so
     // their order is fixed by the draw order, not by insertion order.
     if s.geom[a] >= STORE_GLTF_GEOM || s.geom[b] >= STORE_GLTF_GEOM { return false }
-    let p = s.slot_of[a].to_u64() * 6u64
-    let q = s.slot_of[b].to_u64() * 6u64
+    let p = s.slot_of[a].to_u64() * STORE_BOX
+    let q = s.slot_of[b].to_u64() * STORE_BOX
     let plane = 0u64
     let solid = 0u64
     let k = 0u64
     while k < 3u64 {
-        let lo_a = s.boxes[p + k] - s.boxes[p + 3u64 + k]
-        let hi_a = s.boxes[p + k] + s.boxes[p + 3u64 + k]
-        let lo_b = s.boxes[q + k] - s.boxes[q + 3u64 + k]
-        let hi_b = s.boxes[q + k] + s.boxes[q + 3u64 + k]
+        let lo_a = s.boxes[p + k] - s.boxes[p + 4u64 + k]
+        let hi_a = s.boxes[p + k] + s.boxes[p + 4u64 + k]
+        let lo_b = s.boxes[q + k] - s.boxes[q + 4u64 + k]
+        let hi_b = s.boxes[q + k] + s.boxes[q + 4u64 + k]
         let low = if lo_a > lo_b { lo_a } else { lo_b }
         let high = if hi_a < hi_b { hi_a } else { hi_b }
         if high - low < -STORE_TIE_EPS { return false }
@@ -77,12 +77,12 @@ fn store_touches(a: StoreBlock, b: StoreBlock) -> bool {
 }
 
 fn store_box_block(s: MeshStore, id: u64) -> StoreBlock {
-    let b = s.slot_of[id].to_u64() * 6u64
+    let b = s.slot_of[id].to_u64() * STORE_BOX
     StoreBlock {
-        min: [s.boxes[b] - s.boxes[b + 3u64], s.boxes[b + 1u64] - s.boxes[b + 4u64],
-            s.boxes[b + 2u64] - s.boxes[b + 5u64]],
-        max: [s.boxes[b] + s.boxes[b + 3u64], s.boxes[b + 1u64] + s.boxes[b + 4u64],
-            s.boxes[b + 2u64] + s.boxes[b + 5u64]],
+        min: [s.boxes[b] - s.boxes[b + 4u64], s.boxes[b + 1u64] - s.boxes[b + 5u64],
+            s.boxes[b + 2u64] - s.boxes[b + 6u64]],
+        max: [s.boxes[b] + s.boxes[b + 4u64], s.boxes[b + 1u64] + s.boxes[b + 5u64],
+            s.boxes[b + 2u64] + s.boxes[b + 6u64]],
     }
 }
 
