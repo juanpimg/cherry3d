@@ -243,6 +243,39 @@ fn store_gather(s: MeshStore, mut db: [u8], at: u64, c: u64, mask: u64) -> u64 {
     end
 }
 
+fn store_mask_hash(h: u64, word: u32) -> u64 {
+    std.u64.mul_wide(h ^ word.to_u64(), 0x100000001b3u64).lo
+}
+
+/// Signature of everything chunk culling depends on: camera, canvas, layout
+/// and mesh transforms/visibility.
+fn store_mask_sig(s: MeshStore, si: [u32], frustum: cherry3d.render.Frustum,
+                  view: math.Mat4, stage: u64, gltf: bool) -> u64 {
+    let h = store_mask_hash(0xcbf29ce484222325u64, s.state_ver.to_u32())
+    let h = store_mask_hash(h, (s.state_ver >> 32u64).to_u32())
+    let h = store_mask_hash(h, s.layout_ver)
+    let h = store_mask_hash(h, s.chunks.len().to_u32())
+    let h = store_mask_hash(h, stage.to_u32())
+    let h = store_mask_hash(h, if gltf { 1u32 } else { 0u32 })
+    let h = store_mask_hash(h, si[I_CANVAS_W])
+    let h = store_mask_hash(h, si[I_CANVAS_H])
+    let h = h
+    for plane in frustum.planes {
+        h = store_mask_hash(h, std.f32.to_bits(plane.n[0]))
+        h = store_mask_hash(h, std.f32.to_bits(plane.n[1]))
+        h = store_mask_hash(h, std.f32.to_bits(plane.n[2]))
+        h = store_mask_hash(h, std.f32.to_bits(plane.d))
+    }
+    let axes = [view.x_axis, view.y_axis, view.z_axis, view.w_axis]
+    for a in axes {
+        h = store_mask_hash(h, std.f32.to_bits(a.x))
+        h = store_mask_hash(h, std.f32.to_bits(a.y))
+        h = store_mask_hash(h, std.f32.to_bits(a.z))
+        h = store_mask_hash(h, std.f32.to_bits(a.w))
+    }
+    h
+}
+
 /// Culls the store into `db` from `stage`; `gltf` plans GLB instances.
 pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u64,
                   gltf: bool, frustum: cherry3d.render.Frustum, view: math.Mat4,
@@ -251,6 +284,20 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
     // No instanced program yet (first frame or lost context): the GPU buffers
     // hold nothing.
     let lost = si[I_STORE_PROG_READY] == 0u32
+    let sig = store_mask_sig(s, si, frustum, view, stage, gltf)
+    if !s.mask_valid || s.mask_sig != sig {
+        s.mask_cache.clear()
+        while s.mask_cache.len() < s.chunks.len() { s.mask_cache.push(0u64) }
+        let c = 0u64
+        while c < s.chunks.len() {
+            let mask = store_mask(mut s, frustum, c)
+            s.mask_cache[c] = mask
+            s.mask_rounds += 1u64
+            c += 1u64
+        }
+        s.mask_sig = sig
+        s.mask_valid = true
+    }
     let plan = StorePlan {
         opaque: Vec.new<StoreBatch>(), glass: Vec.new<StoreStep>(), runs: 0u64,
         tied: Vec.new<StoreBatch>(),
@@ -265,21 +312,19 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
         }
         let fresh = lost
         let visible = 0u64
-        s.masks.clear()
         let c = group.first
         while c < group.last {
-            let mask = store_mask(mut s, frustum, c)
+            let mask = s.mask_cache[c]
             let chunk = s.chunks[c]
             if mask != chunk.drawn || (chunk.changed && mask != 0u64) { fresh = true }
             visible += store_bits(mask)
-            s.masks.push(mask)
             c += 1u64
         }
         let start = at
         if fresh {
             c = group.first
             while c < group.last {
-                let mask = s.masks[c - group.first]
+                let mask = s.mask_cache[c]
                 at = store_gather(s, mut db, at, c, mask)
                 s.chunks[c].drawn = mask
                 s.chunks[c].changed = false
@@ -297,7 +342,7 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
     s.glass.clear()
     let c = s.glass_chunks
     while c < s.chunks.len() {
-        let mask = store_mask(mut s, frustum, c)
+        let mask = s.mask_cache[c]
         let chunk = s.chunks[c]
         let i = 0u64
         while i < chunk.count {
@@ -339,7 +384,7 @@ fn store_tied_runs(mut s: MeshStore, si: [u32], mut plan: StorePlan, mut db: [u8
     let rest = Vec.new<u32>()
     let c = s.tied_chunks
     while c < s.glass_chunks {
-        let mask = store_mask(mut s, frustum, c)
+        let mask = s.mask_cache[c]
         let chunk = s.chunks[c]
         let i = 0u64
         while i < chunk.count {

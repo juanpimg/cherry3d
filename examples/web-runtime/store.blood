@@ -119,7 +119,16 @@ pub struct MeshStore {
     /// GLB load of cached pick shapes.
     shapes_load: u32
     glass: Vec<StoreGlass>
-    masks: Vec<u64>
+    /// Last camera/layout signature of the cached chunk masks.
+    mask_sig: u64
+    /// Whether `mask_cache` matches `mask_sig`.
+    mask_valid: bool
+    /// Cached visibility mask of every chunk.
+    mask_cache: Vec<u64>
+    /// Chunk culls run (diagnostics).
+    mask_rounds: u64
+    /// Bumped when transforms, visibility, layout or colours change.
+    state_ver: u64
     /// Chunk area sum and post-layout value.
     area: f64
     /// Bumped when slot layout and records are rebuilt.
@@ -161,7 +170,11 @@ fn store_new() -> MeshStore {
         cast_max: [0.0f32, 0.0f32, 0.0f32],
         shapes_load: 0u32,
         glass: Vec.new<StoreGlass>(),
-        masks: Vec.new<u64>(),
+        mask_sig: 0u64,
+        mask_valid: false,
+        mask_cache: Vec.new<u64>(),
+        mask_rounds: 0u64,
+        state_ver: 0u64,
         area: 0.0f64,
         layout_ver: 0u32,
         laid_area: 0.0f64,
@@ -288,6 +301,7 @@ pub fn MeshStore.set_matrix(mut s: MeshStore, id: u32, m: math.Mat4) {
     s.boxes[b + 4u64] = std.f32.abs(x.y) * ex + std.f32.abs(y.y) * ey + std.f32.abs(z.y) * ez
     s.boxes[b + 5u64] = std.f32.abs(x.z) * ex + std.f32.abs(y.z) * ey + std.f32.abs(z.z) * ez
     s.touched = true
+    s.state_ver += 1u64
     if s.geom[id.to_u64()] >= STORE_GLTF_GEOM { s.cast_stale = true }
     if !s.retie {
         if s.moved.len() < STORE_TIE_MOVES { s.moved.push(id) }
@@ -304,7 +318,10 @@ pub fn MeshStore.set_matrix(mut s: MeshStore, id: u32, m: math.Mat4) {
 /// Shows or hides mesh `id`; unknown ids are ignored.
 pub fn MeshStore.set_visible(mut s: MeshStore, id: u32, visible: bool) {
     if id.to_u64() >= s.shown.len() { return }
-    s.shown[id.to_u64()] = if visible { 1u32 } else { 0u32 }
+    let value = if visible { 1u32 } else { 0u32 }
+    if s.shown[id.to_u64()] == value { return }
+    s.shown[id.to_u64()] = value
+    s.state_ver += 1u64
     if s.geom[id.to_u64()] >= STORE_GLTF_GEOM { s.cast_stale = true }
     // Keeping `shown` current even when a layout is pending lets a GPU-driven
     // frame honour visibility changes without running `store_layout` on CPU.
@@ -425,6 +442,7 @@ fn store_sync(mut s: MeshStore, sf: [f32], si: [u32]) {
                 s.colors[o + k] = c[k]
                 s.stale = true
                 s.retie = true
+                s.state_ver += 1u64
             }
             k += 1u64
         }

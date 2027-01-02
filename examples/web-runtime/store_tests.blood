@@ -477,3 +477,75 @@ test "web_runtime store: store instances cast and update in the simple shadow at
     let _ = store_frame(mut rig)
     assert store_shadow_draws(rig.out.view_of()) == 0u32
 }
+
+test "web_runtime store: chunk masks are reused until camera, layout, movement, visibility or resize changes" {
+    let rig = store_rig()
+    store_field(mut rig, 512u32)
+    let _ = store_frame(mut rig)
+    let s = store_open(mut rig.si)
+    let rounds = s.mask_rounds
+    assert rounds > 0u64
+    store_close(mut rig.si, move s)
+    let _ = store_frame(mut rig)
+    let s = store_open(mut rig.si)
+    assert s.mask_rounds == rounds
+    store_close(mut rig.si, move s)
+
+    // Camera change.
+    rig.sf[F_CAM_YAW] = 0.9f32
+    rig.sf[F_TARGET_X] = 20.0f32
+    let _ = store_frame(mut rig)
+    assert rig.si[I_STORE_VISIBLE] == store_brute_force(mut rig)
+    let s = store_open(mut rig.si)
+    assert s.mask_rounds > rounds
+    rounds = s.mask_rounds
+    store_close(mut rig.si, move s)
+    let _ = store_frame(mut rig)
+    let s = store_open(mut rig.si)
+    assert s.mask_rounds == rounds
+    store_close(mut rig.si, move s)
+
+    // Mesh movement.
+    let moved = store_open(mut rig.si)
+    moved.set_matrix(0u32, store_at(20.0f32, 0.0f32, 0.0f32))
+    store_close(mut rig.si, move moved)
+    let _ = store_frame(mut rig)
+    assert rig.si[I_STORE_VISIBLE] == store_brute_force(mut rig)
+    let s = store_open(mut rig.si)
+    assert s.mask_rounds > rounds
+    rounds = s.mask_rounds
+    store_close(mut rig.si, move s)
+
+    // Visibility change.
+    let hidden = store_open(mut rig.si)
+    hidden.set_visible(1u32, false)
+    store_close(mut rig.si, move hidden)
+    let _ = store_frame(mut rig)
+    assert rig.si[I_STORE_VISIBLE] == store_brute_force(mut rig)
+    let s = store_open(mut rig.si)
+    assert s.mask_rounds > rounds
+    rounds = s.mask_rounds
+    store_close(mut rig.si, move s)
+
+    // Added mesh (layout changes).
+    let added = store_open(mut rig.si)
+    let id = added.add(rig.sf, rig.si, 0u32, 0u32, store_at(20.0f32, 0.0f32, 0.0f32))
+    assert id != u32.MAX
+    store_close(mut rig.si, move added)
+    let _ = store_frame(mut rig)
+    assert rig.si[I_STORE_VISIBLE] == store_brute_force(mut rig)
+    let s = store_open(mut rig.si)
+    assert s.mask_rounds > rounds
+    rounds = s.mask_rounds
+    store_close(mut rig.si, move s)
+
+    // Resize (same camera, different drawing buffer).
+    rig.si[I_CANVAS_W] = 800u32
+    rig.si[I_CANVAS_H] = 450u32
+    rig.sf[F_ASPECT] = 800.0f32 / 450.0f32
+    let _ = store_frame(mut rig)
+    assert rig.si[I_STORE_VISIBLE] == store_brute_force(mut rig)
+    let s = store_open(mut rig.si)
+    assert s.mask_rounds > rounds
+    store_close(mut rig.si, move s)
+}
