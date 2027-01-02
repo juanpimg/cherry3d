@@ -47,6 +47,7 @@ const place = (i, n) => {
     geom: (col + row) % 2, mat: (i * 7 + Math.floor(i / 13)) % 4, rot: (i % 628) * 0.01 };
 };
 const dbOf = app => new Uint8Array(app.bridge.exports.memory.buffer, app.bridge.state.db, 67108864);
+const ffMark = k => { if (window.__ff) window.__ff[k] = +(performance.now() - window.__ff.t0).toFixed(1); };
 
 // ---- uniform GPU/JS memory instrumentation (off except in memory passes) ----
 window.__trackMem = false;
@@ -600,12 +601,18 @@ function matchShadowPass(b, root) {
 const builders = {
   first_frame: async (backend, spec, which) => {
     if (which === 'cherry') {
-      return { cherry: await cherryBase(backend, { n: 1, gltf: spec.gltf, env: spec.env }) };
+      ffMark('cherry_build_start');
+      const cherry = await cherryBase(backend, { n: 1, gltf: spec.gltf, env: spec.env });
+      ffMark('cherry_mounted');
+      return { cherry };
     }
+    ffMark('three_build_start');
     const b = await threeBase(backend, 1);
+    ffMark('three_renderer');
     b.renderer.outputColorSpace = THREE.SRGBColorSpace;
     b.renderer.setClearColor(new THREE.Color().setRGB(CLEAR[0], CLEAR[1], CLEAR[2], THREE.SRGBColorSpace), 1);
     const g0 = (await loadGltfScene(spec.gltf)).scene;
+    ffMark('three_gltf');
     g0.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     b.scene.add(g0);
     // Cherry's default glTF pass shadows the main directional light with a
@@ -624,11 +631,14 @@ const builders = {
     sc.updateProjectionMatrix();
     if (spec.env) {
       const hdr = await new HDRLoader().loadAsync(spec.env);
+      ffMark('three_hdr');
       const pm = pmremOf(b);
       b.scene.environment = pm.fromEquirectangular(hdr).texture;
       b.scene.environmentIntensity = 1; hdr.dispose(); pm.dispose();
+      ffMark('three_env');
     }
     b.sun.intensity = 1; b.ambient.intensity = 0.25;
+    ffMark('three_built');
     return { three: wrapThree(b) };
   },
   meshes_1: async (backend) => {
@@ -1334,12 +1344,17 @@ window.scoreResourceCycle = async (which, backend, rounds = 8) => {
 
 window.scoreFirstFrame = async (backend, spec, which, capture = false) => {
   const t0 = performance.now();
+  window.__ff = { t0 };
+  ffMark('start');
   const r = await builders[spec.id](backend, spec, which);
   const e = which === 'cherry' ? r.cherry : (r.three || r.threeVariants?.default);
   if (!e || e.unsupported) return { unsupported: e?.unsupported || 'setup failed', ms: null };
-  e.step(0); await syncEngine(e);
+  ffMark('before_step');
+  e.step(0); ffMark('frame_submitted');
+  await syncEngine(e); ffMark('frame_synced');
   const ms = +(performance.now() - t0).toFixed(3);
   const info = e.info();
+  const marks = { ...window.__ff }; delete marks.t0;
   let pixels = null;
   if (capture) {
     // WebGPU: after the fence the presented texture is gone; draw frame 0
@@ -1354,7 +1369,7 @@ window.scoreFirstFrame = async (backend, spec, which, capture = false) => {
     }
   }
   for (const x of [r.cherry, r.three, ...Object.values(r.threeVariants || {})]) x?.dispose?.();
-  return { ms, info, ...(capture ? { pixels } : {}) };
+  return { ms, info, marks, ...(capture ? { pixels } : {}) };
 };
 
 window.scoreMemory = async (which) => {
