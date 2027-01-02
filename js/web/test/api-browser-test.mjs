@@ -195,8 +195,11 @@ try {
       return { pick: window.app.si()[16], hud: document.getElementById('hud').textContent,
         cubePx: window.shot(0).count(228, 97, 32, 12) }; })()`);
   };
-  const hitCube = await click(220, 228);
-  const hitSphere = await click(580, 228);
+  // The meshes keep their place relative to the viewport height, whatever
+  // size headless Chrome gives the window.
+  const [vw, vh] = await evalJS('[innerWidth, innerHeight]');
+  const hitCube = await click(vw / 2 - 0.27 * vh, 0.52 * vh);
+  const hitSphere = await click(vw / 2 + 0.3 * vh, 0.52 * vh);
   check(hitCube.pick === 0 && hitCube.hud === 'Malla 0',
     `pick cube: ${JSON.stringify(hitCube)}`);
   check(hitSphere.pick === 1 && hitSphere.hud === 'Malla 1',
