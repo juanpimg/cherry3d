@@ -7,6 +7,9 @@
 - **Corregido (WebGL2):** las instancias de un GLB desaparecían con luces
   puntuales o focales; ahora tienen variantes iluminadas de sus programas y
   proyectan sombra en el atlas.
+- **Nuevo (`@cherry3d/web/api`):** `updatePointLight(id, spec)` y
+  `removePointLight(id)` mueven, cambian o quitan luces en vivo, como al mutar o
+  retirar una luz de three.js.
 
 ## No publicado · migración a Blood 0.0.30
 

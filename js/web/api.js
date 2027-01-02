@@ -605,14 +605,23 @@ export async function createScene(canvas, options = {}) {
     if (spec.envIntensity !== undefined) f[F_ENV_INTENSITY] = spec.envIntensity;
   }
 
-  function pointLight(spec = {}) {
-    fullOnly('pointLight');
-    const d = df(), i = si(), n = i[I_LIGHT_COUNT];
-    if (n >= 256) throw new Error('cherry3d: light limit (256) reached');
+  // Light ids stay stable while the packed light rows move: lightIds[row] = id.
+  const lightIds = [];
+  let nextLightId = 0;
+  const lightRow = (id, what) => {
+    const n = lightIds.indexOf(id);
+    if (n < 0) throw new Error(`cherry3d: ${what}: unknown light ${id}`);
+    return n;
+  };
+
+  // Validates `spec` and writes row `n`; returns nothing until every check passed.
+  function writeLight(n, spec, what) {
+    const d = df(), i = si();
     const spot = spec.spot ? 1 : 0;
     if (spec.shadow) {
       let spots = 0, points = 0;
-      for (let k = 0; k < n; k++) {
+      for (let k = 0; k < i[I_LIGHT_COUNT]; k++) {
+        if (k === n) continue;
         const kind = d[DF_LIGHT_STATE + k * LIGHT_STRIDE + 14];
         if (kind > 0.5 && kind < 1.5) spots++;
         else if (kind > 1.5) points++;
@@ -620,14 +629,14 @@ export async function createScene(canvas, options = {}) {
       if (spot && spots >= 4) throw new Error('cherry3d: at most 4 shadow-casting spot lights fit the shadow atlas (C3D-0085)');
       if (!spot && points >= 1) throw new Error('cherry3d: at most 1 shadow-casting point light fits the shadow atlas (C3D-0085)');
     }
-    const p = readVec3(spec.position, [0, 2, 0], 'pointLight.position');
-    const c = parseColor(spec.color, 'pointLight.color');
-    const dir = readVec3(spec.direction, [0, -1, 0], 'pointLight.direction');
+    const p = readVec3(spec.position, [0, 2, 0], `${what}.position`);
+    const c = parseColor(spec.color, `${what}.color`);
+    const dir = readVec3(spec.direction, [0, -1, 0], `${what}.direction`);
     const range = spec.range ?? 10;
     const coneCos = spec.coneCos ?? 0.8, penumbraCos = spec.penumbraCos ?? 0.9;
     for (const [name, val] of [['range', range], ['coneCos', coneCos], ['penumbraCos', penumbraCos]])
       if (typeof val !== 'number' || !Number.isFinite(val) || (name === 'range' && val < 0))
-        throw new Error(`cherry3d: pointLight.${name} must be a finite ${name === 'range' ? 'non-negative ' : ''}number`);
+        throw new Error(`cherry3d: ${what}.${name} must be a finite ${name === 'range' ? 'non-negative ' : ''}number`);
     const o = DF_LIGHT_STATE + n * LIGHT_STRIDE;
     d[o] = p[0]; d[o + 1] = p[1]; d[o + 2] = p[2];
     d[o + 3] = range;
@@ -641,8 +650,42 @@ export async function createScene(canvas, options = {}) {
     d[o + 13] = penumbraCos;
     d[o + 14] = spec.shadow ? (spot ? 1 : 2) : -1;
     d[o + 15] = 1;
+  }
+
+  function pointLight(spec = {}) {
+    fullOnly('pointLight');
+    const i = si(), n = i[I_LIGHT_COUNT];
+    if (n >= 256) throw new Error('cherry3d: light limit (256) reached');
+    writeLight(n, spec, 'pointLight');
     i[I_LIGHT_COUNT] = n + 1;
-    return n;
+    const id = nextLightId++;
+    lightIds[n] = id;
+    return id;
+  }
+
+  /** Changes only the given fields of a light, like mutating a three.js light. */
+  function updatePointLight(id, spec = {}) {
+    fullOnly('pointLight');
+    const n = lightRow(id, 'updatePointLight');
+    const d = df(), o = DF_LIGHT_STATE + n * LIGHT_STRIDE;
+    const now = {
+      position: [d[o], d[o + 1], d[o + 2]], range: d[o + 3],
+      color: [d[o + 4], d[o + 5], d[o + 6]], spot: d[o + 7] > 0.5,
+      direction: [-d[o + 8], -d[o + 9], -d[o + 10]],
+      coneCos: d[o + 12], penumbraCos: d[o + 13], shadow: d[o + 14] > 0.5,
+    };
+    for (const [k, v] of Object.entries(spec)) if (v !== undefined) now[k] = v;
+    writeLight(n, now, 'updatePointLight');
+  }
+
+  function removePointLight(id) {
+    fullOnly('pointLight');
+    const n = lightRow(id, 'removePointLight');
+    const d = df(), i = si(), count = i[I_LIGHT_COUNT];
+    d.copyWithin(DF_LIGHT_STATE + n * LIGHT_STRIDE, DF_LIGHT_STATE + (n + 1) * LIGHT_STRIDE,
+      DF_LIGHT_STATE + count * LIGHT_STRIDE);
+    lightIds.splice(n, 1);
+    i[I_LIGHT_COUNT] = count - 1;
   }
 
   const checkFov = v => {
@@ -734,7 +777,8 @@ export async function createScene(canvas, options = {}) {
   const app = {
     bridge,
     sf, si, df,
-    geometry, material, mesh, instances, disposeGeometry, disposeMaterial, light, pointLight, camera,
+    geometry, material, mesh, instances, disposeGeometry, disposeMaterial, light, pointLight, updatePointLight,
+    removePointLight, camera,
     crowd(count, flags = 0) {
       fullOnly('crowd');
       if (!Number.isInteger(count) || count < 0 || count > MAX_CROWD)

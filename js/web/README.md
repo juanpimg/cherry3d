@@ -41,7 +41,8 @@ tarball para instalar en proyectos locales sin publicar en npm ni crear tokens.
 
 `api.js` + `api.d.ts` (`@cherry3d/web/api`) ofrecen una capa opcional y tipada
 sobre la memoria compartida del wasm: `createScene`, `mesh`, `geometry`,
-`material`, `mesh`, `instances`, `light`, `pointLight`, `camera`, `crowd`, `clip`,
+`material`, `mesh`, `instances`, `light`, `pointLight`, `updatePointLight`,
+`removePointLight`, `camera`, `crowd`, `clip`,
 `post`, `animate`, `onPick`, `resize`, `frame`, `pause`, `resume`, `dispose`.
 `index.js` sigue en 5110 B brotli de 5120; `api.js` añade 8390 B brotli propios
 (geometrías compartidas, liberación de huecos, validación y `InstancedMesh`).
