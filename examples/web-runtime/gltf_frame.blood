@@ -802,15 +802,16 @@ pub fn gltf_build_frame(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u
     let pose = cherry3d.controls.Orbit.pose(orbit_from_state(sf))
     let view = math.Mat4.look_at_rh(pose.position, pose.target,
         math.Vec3.new(0.0f32, 1.0f32, 0.0f32))
-    let proj = math.Mat4.perspective_rh_zo(sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    let proj = camera_projection(sf, sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
     let proj_post = post_jitter_projection(proj, si)
     let vp_plain = math.Mat4.mul(proj, view)
     let vp = math.Mat4.mul(proj_post, view)
-    sf[F_CAM_X] = pose.position.x
-    sf[F_CAM_Y] = pose.position.y
-    sf[F_CAM_Z] = pose.position.z
+    let eye = camera_eye(sf, pose.position, pose.target)
+    sf[F_CAM_X] = eye.x
+    sf[F_CAM_Y] = eye.y
+    sf[F_CAM_Z] = eye.z
     let n = build_gltf_frame(mut sf, mut si, mut df, du, mut out, mut db, vp, proj_post,
-        vp_plain, view, [pose.position.x, pose.position.y, pose.position.z])
+        vp_plain, view, [eye.x, eye.y, eye.z])
     // A click looks for an instance, once the frame has placed them.
     if si[I_APP_BASE + 23u64] != 0u32 && store_exists(si) {
         si[I_APP_BASE + 23u64] = 0u32

@@ -15,7 +15,7 @@
 
 Contexto local: [examples/web-runtime/AGENTS.md](../../examples/web-runtime/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 726 items en 39 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 727 items en 39 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `examples/web-runtime/abi.blood`
 
@@ -234,6 +234,10 @@ Base of the mesh model matrices (16 f32 per mesh).
 ### `pub const F_NEAR: u64`
 
 Near plane.
+
+### `pub const F_ORTHO_HEIGHT: u64`
+
+World height of an orthographic view; 0 selects the perspective camera.
 
 ### `pub const F_TARGET_X: u64`
 

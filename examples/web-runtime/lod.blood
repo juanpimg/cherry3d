@@ -420,7 +420,8 @@ fn lod_pixel_error(err_world: f32, dist: f32, h: u32, fov: f32) -> f32 {
 /// Selects a LOD level per geometry from projected error with hysteresis and
 /// invalidates the GL upload of any geometry whose level changed.
 fn lod_select(mut sf: [f32], mut si: [u32], cam_pos: math.Vec3) {
-    if !lod_active(si) { return }
+    // Screen error does not shrink with distance in an orthographic view.
+    if !lod_active(si) || sf[F_ORTHO_HEIGHT] > 0.0f32 { return }
     let limit = sf[F_LOD_ERR_PX]
     let hyst = sf[F_LOD_HYSTERESIS]
     let h = if si[I_CANVAS_H] == 0u32 { 360u32 } else { si[I_CANVAS_H] }
