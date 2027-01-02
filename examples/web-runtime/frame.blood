@@ -360,7 +360,7 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
     }
     scene_report(mut si, mut out)
     if click is .Some(ray) {
-        let (classic, t) = pick_scene(sf, si, ray)
+        let (classic, t) = pick_scene(sf, mut si, ray)
         // On a tie the store mesh is the later one, drawn on top.
         si[I_LAST_PICK] = if stored.id != u32.MAX && stored.t <= t { store_mesh_id(stored.id) }
             else { classic }

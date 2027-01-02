@@ -20,21 +20,82 @@ pub struct StoreHit {
 /// The triangles of one geometry, ready to be traced.
 struct PickShape {
     geom: u32
+    /// Geometry signature the shape was built from (0 for GLB draws).
+    sig: u64
     soup: cherry3d.pick.TriangleSoup
     bvh: cherry3d.pick.Bvh
 }
 
-/// Index into `shapes` of the triangles of `geom`, built on first use.
+fn pick_hash(h: u64, w: u32) -> u64 {
+    std.u64.mul_wide(h ^ w.to_u64(), 0x100000001b3u64).lo
+}
+
+/// Signature of a classic geometry: parameters, custom ranges and (for custom
+/// meshes) the vertex/index payload, so a changed geometry rebuilds its BVH.
+fn geometry_pick_sig(sf: [f32], si: [u32], geom: u32) -> u64 {
+    let g = geom.to_u64()
+    let f = F_GEOM_BASE + g * F_GEOM_STRIDE
+    let h0 = pick_hash(0x9e3779b97f4a7c15u64, si[I_GEOM_KIND_BASE + g])
+    let h1 = pick_hash(pick_hash(pick_hash(pick_hash(h0, sf[f].to_bits()),
+        sf[f + 1u64].to_bits()), sf[f + 2u64].to_bits()), sf[f + 3u64].to_bits())
+    let h2 = pick_hash(pick_hash(h1, si[I_GEOM_VERT_OFF_BASE + g]),
+        si[I_GEOM_VERT_COUNT_BASE + g])
+    let h3 = pick_hash(pick_hash(h2, si[I_GEOM_INDEX_OFF_BASE + g]),
+        si[I_GEOM_INDEX_COUNT_BASE + g])
+    if si[I_GEOM_KIND_BASE + g] != 3u32 { return h3 }
+    let h = h3
+    let voff = si[I_GEOM_VERT_OFF_BASE + g].to_u64()
+    let vn = si[I_GEOM_VERT_COUNT_BASE + g].to_u64() * 6u64
+    let i = 0u64
+    while i < vn {
+        h = pick_hash(h, sf[voff + i].to_bits())
+        i += 1u64
+    }
+    let ioff = si[I_GEOM_INDEX_OFF_BASE + g].to_u64()
+    let inn = si[I_GEOM_INDEX_COUNT_BASE + g].to_u64()
+    let k = 0u64
+    while k < inn {
+        h = pick_hash(h, si[ioff + k])
+        k += 1u64
+    }
+    h
+}
+
+/// Clears the per-pick classic geometry signature cache.
+fn store_pick_begin(mut s: MeshStore) {
+    s.pick_sig_geoms.clear()
+    s.pick_sig_vals.clear()
+}
+
+/// Signature of `geom`, computed once per distinct classic geometry per pick.
+fn store_shape_sig(mut s: MeshStore, sf: [f32], si: [u32], geom: u32) -> u64 {
+    if geom >= STORE_GLTF_GEOM { return 0u64 }
+    let i = 0u64
+    while i < s.pick_sig_geoms.len() {
+        if s.pick_sig_geoms[i] == geom { return s.pick_sig_vals[i] }
+        i += 1u64
+    }
+    let sig = geometry_pick_sig(sf, si, geom)
+    s.pick_sig_geoms.push(geom)
+    s.pick_sig_vals.push(sig)
+    sig
+}
+
+/// Index into `shapes` of the triangles of `geom`, built on first use and
+/// rebuilt when a classic geometry changed.
 fn store_shape(mut s: MeshStore, sf: [f32], si: [u32], geom: u32) -> u64 {
+    let sig = store_shape_sig(mut s, sf, si, geom)
     let i = 0u64
     while i < s.shapes.len() {
-        if s.shapes[i].geom == geom { return i }
+        if s.shapes[i].geom == geom && s.shapes[i].sig == sig { return i }
         i += 1u64
     }
     let (verts, idx, _) = geometry_data(sf, si, geom)
     let soup = cherry3d.pick.TriangleSoup.new(soup_positions(verts.view_of()), move idx)
     let bvh = cherry3d.pick.Bvh.build(soup)
-    s.shapes.push(PickShape { geom, soup: move soup, bvh: move bvh })
+    let shape = PickShape { geom, sig, soup: move soup, bvh: move bvh }
+    if i < s.shapes.len() { s.shapes[i] = move shape; return i }
+    s.shapes.push(move shape)
     i
 }
 
@@ -85,6 +146,7 @@ fn store_trace(mut s: MeshStore, sf: [f32], si: [u32], ray: math.Ray, slot: u64,
 pub fn MeshStore.pick(mut s: MeshStore, sf: [f32], si: [u32], ray: math.Ray,
                       max_t: f32) -> StoreHit {
     if s.stale { store_sync(mut s, sf, si) }
+    store_pick_begin(mut s)
     let near = Vec.new<(f32, u64)>()
     let c = 0u64
     while c < s.chunks.len() {

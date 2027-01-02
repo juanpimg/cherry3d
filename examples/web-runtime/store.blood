@@ -163,6 +163,9 @@ pub struct MeshStore {
     laid_for: u32
     /// Triangles of picked geometries.
     shapes: Vec<PickShape>
+    /// Per-pick signature cache: classic geometry ids and their signatures.
+    pick_sig_geoms: Vec<u32>
+    pick_sig_vals: Vec<u64>
 }
 
 fn store_new() -> MeshStore {
@@ -219,6 +222,8 @@ fn store_new() -> MeshStore {
         laid_area: 0.0f64,
         laid_for: 0u32,
         shapes: Vec.new<PickShape>(),
+        pick_sig_geoms: Vec.new<u32>(),
+        pick_sig_vals: Vec.new<u64>(),
     }
 }
 

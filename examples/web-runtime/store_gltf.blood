@@ -349,7 +349,7 @@ fn store_gltf_shape(mut s: MeshStore, si: [u32], df: [f32], du: [u32], db: [u8],
     if at < s.shapes.len() && !gltf_moves(si, du, draw.to_u64()) { return at }
     let soup = gltf_soup(si, df, du, db, draw.to_u64())
     let bvh = cherry3d.pick.Bvh.build(soup)
-    let shape = PickShape { geom, soup: move soup, bvh: move bvh }
+    let shape = PickShape { geom, sig: 0u64, soup: move soup, bvh: move bvh }
     if at < s.shapes.len() { s.shapes[at] = move shape }
     else { s.shapes.push(move shape) }
     at

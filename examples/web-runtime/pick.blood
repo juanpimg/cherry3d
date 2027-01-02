@@ -24,8 +24,35 @@ fn matrix_of(sf: [f32], mesh_id: u32) -> math.Mat4 {
 }
 
 /// The closest classic mesh hit by `ray` and its ray parameter, or
-/// `(u32.MAX, INFINITY)` on a miss.
-pub fn pick_scene(sf: [f32], si: [u32], ray: math.Ray) -> (u32, f32) {
+/// `(u32.MAX, INFINITY)` on a miss. A single-mesh scene traces its cached
+/// per-geometry BVH directly instead of rebuilding a Scene/PickIndex.
+pub fn pick_scene(sf: [f32], mut si: [u32], ray: math.Ray) -> (u32, f32) {
+    if si[I_MESH_COUNT] == 1u32 {
+        if si[mesh_visible_off(0u32)] == 0u32 { return (u32.MAX, std.f32.INFINITY) }
+        let geom = si[mesh_ref_off(0u32)]
+        let world = matrix_of(sf, 0u32)
+        let local_box = geometry_local_box(sf, geom)
+        let world_box = cherry3d.pick.world_bounds(world, local_box)
+        if math.Ray.intersect_aabb(ray, world_box) is .None {
+            return (u32.MAX, std.f32.INFINITY)
+        }
+        let Some(inv) = math.Mat4.try_inverse(world) else {
+            return (u32.MAX, std.f32.INFINITY)
+        }
+        let local = math.Ray.new(inv.transform_point3(ray.origin),
+            inv.transform_vector3(ray.dir))
+        let st = store_open(mut si)
+        store_pick_begin(mut st)
+        let at = store_shape(mut st, sf, si, geom)
+        let stack = Vec.new<u32>()
+        let hit = cherry3d.pick.Bvh.raycast_closest(st.shapes[at].bvh, st.shapes[at].soup,
+            local, std.f32.INFINITY, mut stack)
+        store_close(mut si, move st)
+        return match hit {
+            .Some((t, _)) => (0u32, t),
+            .None => (u32.MAX, std.f32.INFINITY),
+        }
+    }
     let s = cherry3d.scene.Scene.new(0u32)
     let root = cherry3d.scene.Scene.root(s)
     let soups = Vec.new<cherry3d.pick.TriangleSoup>()

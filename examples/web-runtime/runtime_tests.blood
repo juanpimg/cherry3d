@@ -188,8 +188,8 @@ test "web_runtime: orbit input turns drag and wheel into camera motion" {
 }
 
 /// Scene id hit by a ray down -z from `(x, y, 4)`.
-fn pick_front(sf: [f32], si: [u32], x: f32, y: f32) -> u32 {
-    let (id, _) = pick_scene(sf, si, math.Ray.new(math.Vec3.new(x, y, 4.0f32),
+fn pick_front(sf: [f32], mut si: [u32], x: f32, y: f32) -> u32 {
+    let (id, _) = pick_scene(sf, mut si, math.Ray.new(math.Vec3.new(x, y, 4.0f32),
         math.Vec3.new(0.0f32, 0.0f32, -1.0f32)))
     id
 }
@@ -205,7 +205,36 @@ test "web_runtime: pick returns the closest of two overlapping meshes" {
     let b = state_add_mesh(mut sf, mut si, g, m)
     state_set_matrix(mut sf, mut si, a, math.Mat4.IDENTITY)
     state_set_matrix(mut sf, mut si, b, math.Mat4.from_translation(math.Vec3.new(0.0f32, 0.0f32, 1.0f32)))
-    assert pick_front(sf.view_of(), si.view_of(), 0.0f32, 0.0f32) == b
+    assert pick_front(sf.view_of(), mut si, 0.0f32, 0.0f32) == b
+}
+
+test "web_runtime: single-mesh pick rebuilds its cached BVH when geometry changes" {
+    let sf = Vec.filled<f32>(SF_LEN, 0.0f32)
+    let si = Vec.filled<u32>(SI_LEN, 0u32)
+    state_init(mut sf, mut si, 640u32, 360u32)
+    let m = state_add_material(mut sf, mut si, [1.0f32, 1.0f32, 1.0f32, 1.0f32])
+    let verts = Vec.filled<f32>(18u64, 0.0f32)
+    verts[0u64] = -1.0f32; verts[1u64] = -1.0f32
+    verts[6u64] = 1.0f32; verts[7u64] = -1.0f32
+    verts[12u64] = 0.0f32; verts[13u64] = 1.0f32
+    let i = 0u64
+    while i < 3u64 { verts[i * 6u64 + 5u64] = 1.0f32; i += 1u64 }
+    let idx = Vec.filled<u32>(3u64, 0u32)
+    idx[0u64] = 0u32; idx[1u64] = 1u32; idx[2u64] = 2u32
+    let g = state_add_geometry(mut sf, mut si, 3u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        verts, 18u64, idx, 3u64)
+    assert g == 0u32
+    let mesh = state_add_mesh(mut sf, mut si, g, m)
+    state_set_matrix(mut sf, mut si, mesh, math.Mat4.IDENTITY)
+    assert pick_front(sf.view_of(), mut si, 0.0f32, 0.0f32) == mesh
+    // Move the custom triangle 10 units along +X and update its local bounds:
+    // the signature changes and the cached BVH must follow the geometry.
+    sf[F_CUSTOM_BASE] = 9.0f32; sf[F_CUSTOM_BASE + 6u64] = 11.0f32
+    sf[F_CUSTOM_BASE + 12u64] = 10.0f32
+    let f = F_GEOM_BASE
+    sf[f + 4u64] = 9.0f32; sf[f + 7u64] = 11.0f32
+    assert pick_front(sf.view_of(), mut si, 0.0f32, 0.0f32) == u32.MAX
+    assert pick_front(sf.view_of(), mut si, 10.0f32, 0.0f32) == mesh
 }
 
 test "web_runtime: pick returns the hit mesh and sentinel on a miss" {
@@ -218,8 +247,8 @@ test "web_runtime: pick returns the hit mesh and sentinel on a miss" {
     assert g == 0u32
     let mesh = state_add_mesh(mut sf, mut si, g, m)
     state_set_matrix(mut sf, mut si, mesh, math.Mat4.IDENTITY)
-    assert pick_front(sf.view_of(), si.view_of(), 0.0f32, 0.0f32) == mesh
-    assert pick_front(sf.view_of(), si.view_of(), 5.0f32, 5.0f32) == u32.MAX
+    assert pick_front(sf.view_of(), mut si, 0.0f32, 0.0f32) == mesh
+    assert pick_front(sf.view_of(), mut si, 5.0f32, 5.0f32) == u32.MAX
 }
 
 test "web_runtime: post with thousands of meshes keeps every command" {
