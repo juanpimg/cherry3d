@@ -654,7 +654,7 @@ pub fn post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32], vp
         let blend = if tcur == 0u32 { 1.0f32 }
             else if static_cam && sf[F_POST_TAA_BLEND] < 0.999f32 {
                 1.0f32 / (si[I_POST_TAA_FRAMES].to_f32() + 1.0f32)
-            } else { std.num.max(sf[F_POST_TAA_BLEND], 0.35f32) }
+            } else { std.num.max(sf[F_POST_TAA_BLEND], 0.5f32) }
         let inv_vp = math.Mat4.try_inverse(vp_plain) ?? math.Mat4.IDENTITY
         let t0 = post_begin_pass(mut si, mut out, mut_p, P_TAA, tdst)
         let t1 = post_emit_tex(mut out, t0, 0u32, mut_src, 0u32)
@@ -1010,7 +1010,7 @@ fn wg_post_after_scene(mut si: [u32], mut out: [u32], p: u64, mut sf: [f32],
         let blend = if tcur == 0u32 { 1.0f32 }
             else if static_cam && sf[F_POST_TAA_BLEND] < 0.999f32 {
                 1.0f32 / (si[I_POST_TAA_FRAMES].to_f32() + 1.0f32)
-            } else { std.num.max(sf[F_POST_TAA_BLEND], 0.35f32) }
+            } else { std.num.max(sf[F_POST_TAA_BLEND], 0.5f32) }
         let inv_vp = math.Mat4.try_inverse(vp_plain) ?? math.Mat4.IDENTITY
         let static_flag = if static_cam { 1.0f32 } else { 0.0f32 }
         mut_p = wg_post_pass_draw(mut out, mut_p, mut_slot, P_WG_TAA, tdst, w, h,

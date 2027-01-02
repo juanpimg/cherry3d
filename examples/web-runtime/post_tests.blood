@@ -307,6 +307,40 @@ test "post: TAA jitter is deterministic, changes per frame and stays off without
     assert std.f32.abs(a.z_axis.y - proj.z_axis.y) <= 1.0f32 / 360.0f32
 }
 
+test "post: moving TAA uses a 0.5 history floor" {
+    let (sf, si, ev, out) = post_test_state()
+    let mut_sf = sf
+    let mut_si = si
+    let mut_ev = ev
+    let mut_out = out
+    mut_si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_TAA
+    mut_sf[F_POST_TAA_BLEND] = 0.1f32
+    state_camera(mut mut_sf, 0.0f32, 0.0f32, 4.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let _ = build_frame(mut mut_sf, mut mut_si, mut mut_ev, mut mut_out)
+    state_camera(mut mut_sf, 0.2f32, 0.0f32, 4.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let _ = build_frame(mut mut_sf, mut mut_si, mut mut_ev, mut mut_out)
+    let words = mut_out[CMD_WORDS].to_u64()
+    let in_taa = false
+    let blend = -1.0f32
+    let i = 8u64
+    while i < words {
+        let op = mut_out[i]
+        let a = mut_out[i + 1u64]
+        let c = mut_out[i + 3u64]
+        i += 5u64
+        if op == OP_PROGRAM && a == P_TAA { in_taa = true }
+        if in_taa && blend < 0.0f32 && op == OP_UNIFORM_VEC4 && a == U_PBR_PARAMS {
+            blend = std.f32.from_bits(mut_out[i])
+        }
+        if op == OP_UNIFORM_MAT4 { i += 16u64 }
+        else if op == OP_UNIFORM_MAT3 { i += 12u64 }
+        else if op == OP_UNIFORM_VEC4 || op == OP_UNIFORM_VEC3 { i += 4u64 }
+        else if op == OP_UPLOAD { i += (c + 3u32).to_u64() >> 2u64 }
+        else if op == OP_PROGRAM_DEF { i += 1u64 }
+    }
+    assert blend == 0.5f32
+}
+
 test "post: TAA emits history targets and reprojects second frame" {
     let (sf, si, ev, out) = post_test_state()
     let mut_sf = sf
