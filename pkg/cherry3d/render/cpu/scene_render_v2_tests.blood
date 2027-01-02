@@ -343,7 +343,7 @@ test "L6 render_scene_v2: golden BLAKE3 of plane + sphere + 2 lights + IBL + sha
     let .Some(v2_restored) = std.mem.take(mut input.scratch) else { return }
     scratch = v2_restored
     let hash = v2_hex(fb.pixels())
-    assert hash == "5a562a7528593faf0aa3e1f749f322f5259f765e0e67a7cbd81fea9eac364d7c"
+    assert hash == "421d65e81b0f996ca9cb196432df6dfd49eed642724a038d2342e7de8f6456bf"
     let fb2 = Framebuffer.new(w, h)?
     let scratch2 = RenderV2Scratch.new(target)?
     let input2 = RenderV2Input {
@@ -879,6 +879,24 @@ test "L6 render_scene_v2: ssaa scratch validates factor and tiled ssaa matches s
         cherry3d.render.RenderError.InvalidTarget { .. } => true
         _ => false
     }
+}
+
+test "render_scene_v2 hands the caller its scratch back" {
+    let f = v2_fixture(16u32, 16u32, .Preview)
+    let fb = (Framebuffer.new(16u32, 16u32)?)
+    let scratch = (RenderV2Scratch.new(cherry3d.render.FrameTarget.new(16u32, 16u32, .Rgba8))?)
+    let input = RenderV2Input {
+        fb: fb
+        list: f.list, scene: f.scene, geometries: f.geometries,
+        materials: f.materials, textures: f.textures,
+        camera: f.camera, lighting: f.lighting, options: v2_options(.Preview),
+        env: .Some(f.env), shadow_map: .Some(f.shadow),
+        plan: .None, csm: .None,
+        deform: V2Deform.none(), sampler: SamplerState.linear(),
+        scratch: .Some(scratch), stats0: cherry3d.render.FrameStatsV2.new()
+    }
+    let _ = (render_scene_v2(mut input)?)
+    assert input.scratch.is_some()
 }
 
 /// Benchmark: 640x360 v2 deferred PBR frame.

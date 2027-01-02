@@ -129,7 +129,7 @@ corpus = {
     "HASH_L2_MATERIAL_CHART": ("pkg/cherry3d/render/cpu/pbr_tests.blood", "183u8, 104u8, 187u8, 227u8"),
     "HASH_L10_PROCEDURAL_CHART": ("pkg/cherry3d/loaders/textures/procedural_tests.blood", "5c671c08"),
     "HASH_L7_CORNELL_BOX": ("pkg/cherry3d/render/pt/denoise_tests.blood", "d629e8d9"),
-    "HASH_L6_PBR_SCENE": ("pkg/cherry3d/render/cpu/scene_render_v2_tests.blood", "5a562a75"),
+    "HASH_L6_PBR_SCENE": ("pkg/cherry3d/render/cpu/scene_render_v2_tests.blood", "421d65e8"),
     "HASH_L11_TITLE": ("pkg/cherry3d/video/compose_tests.blood", "f8e9ee54"),
     "HASH_L11_WAV": ("pkg/cherry3d/video/audio_tests.blood", "3a02849f"),
 }

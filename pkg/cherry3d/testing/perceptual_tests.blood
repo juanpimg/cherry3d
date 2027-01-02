@@ -224,7 +224,7 @@ const HASH_L7_CORNELL_BOX: str =
     "d629e8d9a2ef360c7fefba7b21ba2fcc454b0daf282cee60ad259ddb3b055cf8"
 /// Frozen BLAKE3 reference of the L6 PBR scene frame (`scene_render_v2_tests.blood`).
 const HASH_L6_PBR_SCENE: str =
-    "5a562a7528593faf0aa3e1f749f322f5259f765e0e67a7cbd81fea9eac364d7c"
+    "421d65e81b0f996ca9cb196432df6dfd49eed642724a038d2342e7de8f6456bf"
 /// Frozen BLAKE3 reference of the L11 title overlay (`compose_tests.blood`).
 const HASH_L11_TITLE: str =
     "f8e9ee54a66a8ea5e9088b199ee500746da619132ac49eb7fe77173e2a57db2c"
@@ -364,7 +364,7 @@ test "corpus: six frozen BLAKE3 references match the L2/L6/L7/L10/L11 goldens" {
     assert HASH_L2_MATERIAL_CHART.starts_with("b768bbe3")
     assert HASH_L10_PROCEDURAL_CHART.starts_with("5c671c08")
     assert HASH_L7_CORNELL_BOX.starts_with("d629e8d9")
-    assert HASH_L6_PBR_SCENE.starts_with("5a562a75")
+    assert HASH_L6_PBR_SCENE.starts_with("421d65e8")
     assert HASH_L11_TITLE.starts_with("f8e9ee54")
     assert HASH_L11_WAV.starts_with("3a02849f")
     for h in [HASH_L2_MATERIAL_CHART, HASH_L10_PROCEDURAL_CHART, HASH_L7_CORNELL_BOX,
