@@ -55,6 +55,13 @@ export type StandardMaterialSpec = {
 /** Unknown options throw. `geometry` or one of `box`/`sphere`/`plane`/`custom`;
  *  the default is a 1x1x1 box. A plane lies in XY facing +Z: rotate it by
  *  `[-Math.PI / 2, 0, 0]` to make a floor. Rotation order is YXZ. */
+export type GltfModel = {
+  url: string | URL;
+  position?: Vec3;
+  /** Radians, in the YXZ order of meshes. */
+  rotation?: Vec3;
+  scale?: number | Vec3;
+};
 export type MeshSpec = {
   geometry?: GeometrySpec;
   material?: number;
@@ -117,7 +124,8 @@ export type SceneOptions = {
   /** Defaults to `./dist/cherry3d-<variant>.wasm` next to this module. */
   wasmUrl?: string | URL;
   /** glTF 2.0 GLB loaded before the first frame. */
-  gltf?: string | URL;
+  /** One model, or several with their own transform (combined in the browser). */
+  gltf?: string | URL | GltfModel | Array<string | URL | GltfModel>;
   /** Equirectangular HDR environment loaded before the first frame. */
   env?: string | URL;
   backend?: 'webgl2' | 'webgpu';

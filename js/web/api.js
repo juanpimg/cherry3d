@@ -129,6 +129,23 @@ function compose(sf, o, p, r, s) {
   sf[o + 12] = p[0]; sf[o + 13] = p[1]; sf[o + 14] = p[2]; sf[o + 15] = 1;
 }
 
+// `gltf` is a URL, a `{ url, position, rotation, scale }` or a list of them;
+// anything but a plain URL is combined into one GLB first.
+async function modelUrl(gltf) {
+  const plain = v => typeof v === 'string' || v instanceof URL;
+  if (plain(gltf)) return new URL(gltf, location.href);
+  const models = (Array.isArray(gltf) ? gltf : [gltf]).map((entry, i) => {
+    const model = plain(entry) ? { url: entry } : entry;
+    if (!model || !plain(model.url)) throw new Error(`cherry3d: gltf[${i}] must be a URL or { url }`);
+    checkKeys(model, 'model');
+    return { ...model, url: new URL(model.url, location.href) };
+  });
+  if (!models.length) throw new Error('cherry3d: gltf needs at least one model');
+  const { mergeGltf } = await import('./merge-gltf.js');
+  return new URL(URL.createObjectURL(new Blob([await mergeGltf(models)],
+    { type: 'model/gltf-binary' })));
+}
+
 /** Creates a cherry3d scene on `canvas` with zero bundler configuration.
  *  By default the wasm and its workers are resolved next to this module. */
 export async function createScene(canvas, options = {}) {
@@ -145,7 +162,7 @@ export async function createScene(canvas, options = {}) {
   const wasmUrl = options.wasmUrl
     ? new URL(options.wasmUrl, location.href)
     : new URL(`./dist/cherry3d-${variant}.wasm`, import.meta.url);
-  const gltfUrl = options.gltf ? new URL(options.gltf, location.href) : undefined;
+  const gltfUrl = options.gltf ? await modelUrl(options.gltf) : undefined;
   const envUrl = options.env ? new URL(options.env, location.href) : undefined;
   const zeroAttr = !(canvas && canvas.width > 0 && canvas.height > 0);
   const zeroCss = canvas && canvas.isConnected && typeof getComputedStyle === 'function'
@@ -153,6 +170,7 @@ export async function createScene(canvas, options = {}) {
   if (zeroAttr || zeroCss) throw new Error('cherry3d: canvas has zero width or height; size it before createScene()');
   if (options.backend === 'webgpu') canvas.dataset.backend = 'webgpu';
   const bridge = await mount(canvas, wasmUrl, gltfUrl, envUrl);
+  if (gltfUrl?.protocol === 'blob:') URL.revokeObjectURL(gltfUrl.href);
   bridge.pause();
   const st = bridge.state;
   const sf = () => view(bridge, st.sf, Float32Array, SF_LEN);

@@ -31,6 +31,7 @@
     "hints.js",
     "check.js",
     "scene.js",
+    "merge-gltf.js",
     "check-page.mjs",
     "AI.md",
     "webgpu.js",

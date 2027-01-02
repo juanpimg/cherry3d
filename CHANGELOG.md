@@ -39,6 +39,9 @@
   la pasada de sombras pisaba los datos de la pasada de color.
 - **Corregido (web):** una esfera con más de 1365 vértices (p. ej.
   `[r, 48, 32]`) rompía el runtime; ahora llegan hasta 10000.
+- **Nuevo (`@cherry3d/web/api`):** varios modelos por escena,
+  `gltf: [url, { url, position, rotation, scale }]`; sus animaciones corren a la
+  vez. Se combinan en el navegador (los ficheros con meshopt aún no).
 - **Nuevo (`@cherry3d/web/api`):** texturas de color en cajas, esferas y planos:
   `map: await app.texture(url)`, o `map: url` en `objects`. Orientación igual
   que en three.js. Pendiente: geometría propia, instancias y mapas PBR.

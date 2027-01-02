@@ -9,7 +9,7 @@ const files = new Set(pack.files.map(f => f.path));
 const required = [
   'package.json', 'README.md', 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md',
   'index.js', 'index.d.ts', 'api.js', 'api.d.ts',
-  'hints.js', 'scene.js', 'check.js', 'check-page.mjs', 'AI.md',
+  'hints.js', 'scene.js', 'merge-gltf.js', 'check.js', 'check-page.mjs', 'AI.md',
   'webgpu.js', 'dist/cherry3d-web.wasm', 'dist/cherry3d-draco.wasm',
   'dist/cherry3d-ktx2.wasm', 'dist/load.js', 'dist/workers.js', 'dist/ibl.js',
   'wgsl/mesh.wgsl', 'wgsl/ibl.wgsl', 'wgsl/pbr.wgsl', 'wgsl/post.wgsl', 'wgsl/prims.wgsl',
