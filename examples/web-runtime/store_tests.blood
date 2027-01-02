@@ -729,3 +729,75 @@ test "web_runtime store: glass insertion sort is bounded and matches full sort" 
         m += 1u64
     }
 }
+
+test "web_runtime store: dirty ranges merge small gaps and fall back to the whole group" {
+    let rig = store_rig()
+    let store = store_open(mut rig.si)
+    let i = 0u32
+    while i < 300u32 {
+        let x = (i % 20u32).to_f32() * 0.2f32 - 1.9f32
+        let y = (i / 20u32).to_f32() * 0.2f32 - 1.4f32
+        let _ = store.add(rig.sf, rig.si, 0u32, 0u32, store_at(x, y, 0.0f32))
+        i += 1u32
+    }
+    store_close(mut rig.si, move store)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    assert rig.si[I_STORE_VISIBLE] == 300u32
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    assert store_upload_cmds(rig.out).len() == 0u64
+
+    // Slots 0 and 5 leave a 4-slot gap: merged into one 6-slot range.
+    let s = store_open(mut rig.si)
+    let a = s.id_of[0u64]
+    let b = s.id_of[5u64]
+    store_close(mut rig.si, move s)
+    let moved = store_open(mut rig.si)
+    moved.set_matrix(a, store_at(-1.9f32, -1.4f32, 0.1f32))
+    moved.set_matrix(b, store_at(-1.9f32, -1.4f32, 0.2f32))
+    store_close(mut rig.si, move moved)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    let ups = store_upload_cmds(rig.out)
+    assert ups.len() == 1u64
+    assert (ups[0u64].0 & 12u32) == 12u32
+    assert (ups[0u64].0 >> 4u32) == 0u32
+    assert ups[0u64].2 == 6u32 * STORE_RECORD.to_u32()
+
+    // One isolated slot uploads only 64 bytes.
+    let s = store_open(mut rig.si)
+    let lone = s.id_of[100u64]
+    store_close(mut rig.si, move s)
+    let one = store_open(mut rig.si)
+    one.set_matrix(lone, store_at(0.0f32, 0.0f32, 0.3f32))
+    store_close(mut rig.si, move one)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    let ups = store_upload_cmds(rig.out)
+    assert ups.len() == 1u64
+    assert ups[0u64].2 == STORE_RECORD.to_u32()
+
+    // Every eighth slot moves: 38 scattered ranges exceed the range budget and
+    // collapse into one upload of the whole group.
+    let s = store_open(mut rig.si)
+    let ids = Vec.new<u32>()
+    let slot = 0u64
+    while slot < 300u64 {
+        if slot % 8u64 == 0u64 { ids.push(s.id_of[slot]) }
+        slot += 1u64
+    }
+    store_close(mut rig.si, move s)
+    let many = store_open(mut rig.si)
+    for id in ids {
+        many.set_matrix(id, store_at(0.0f32, 0.0f32, 0.4f32))
+    }
+    store_close(mut rig.si, move many)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    let ups = store_upload_cmds(rig.out)
+    assert ups.len() == 1u64
+    assert (ups[0u64].0 & 12u32) == 12u32
+    assert (ups[0u64].0 >> 4u32) == 0u32
+    assert ups[0u64].2 == 300u32 * STORE_RECORD.to_u32()
+}

@@ -32,6 +32,10 @@ pub const STORE_SLOT_GLASS: u32 = 100u32
 pub const STORE_SLOT_GLASS_BASE: u32 = 512u32
 /// Buffer slot shared by the runs that keep their order.
 pub const STORE_SLOT_TIED: u32 = 101u32
+/// Dirty slot ranges separated by at most this many slots merge into one upload.
+pub const STORE_DIRTY_GAP: u64 = 4u64
+/// Dirty ranges above this count (or over half the group) upload the whole group.
+pub const STORE_DIRTY_MAX_RANGES: u64 = 16u64
 /// Ordered transparent runs per pass before they are merged by geometry.
 pub const STORE_MAX_RUNS: u64 = 128u64
 /// Runs that keep the insertion order before the rest is drawn by geometry: a
@@ -462,39 +466,48 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
             } else if any_change {
                 let range_start = u64.MAX
                 let range_end = 0u64
+                let upload_first = plan.uploads.len()
+                let upload_bytes = 0u64
                 c2 = group.first
                 while c2 < group.last {
                     let chunk = s.chunks[c2]
                     let all = u64.MAX >> (64u64 - chunk.count)
                     let rel0 = chunk.start - start_slot
                     if chunk.dirty == all {
-                        if range_start == u64.MAX { range_start = rel0; range_end = rel0 + chunk.count }
-                        else if range_end == rel0 { range_end += chunk.count }
-                        else {
-                            let dst = (range_start * STORE_RECORD).to_u32()
-                            let src = (base + range_start * STORE_RECORD).to_u32()
+                        let rel_end = rel0 + chunk.count
+                        if range_start == u64.MAX {
+                            range_start = rel0
+                            range_end = rel_end
+                        } else if rel0 <= range_end + STORE_DIRTY_GAP {
+                            if rel_end > range_end { range_end = rel_end }
+                        } else {
+                            let bytes = (range_end - range_start) * STORE_RECORD
+                            upload_bytes += bytes
                             plan.uploads.push(StoreUpload {
-                                slot, dst, src,
-                                bytes: ((range_end - range_start) * STORE_RECORD).to_u32(),
-                                direct: true, range: true,
+                                slot, dst: (range_start * STORE_RECORD).to_u32(),
+                                src: (base + range_start * STORE_RECORD).to_u32(),
+                                bytes: bytes.to_u32(), direct: true, range: true,
                             })
                             range_start = rel0
-                            range_end = rel0 + chunk.count
+                            range_end = rel_end
                         }
                     } else if chunk.dirty != 0u64 {
                         let i = 0u64
                         while i < chunk.count {
                             if (chunk.dirty & (1u64 << i)) != 0u64 {
                                 let rel = rel0 + i
-                                if range_start == u64.MAX { range_start = rel; range_end = rel + 1u64 }
-                                else if range_end == rel { range_end = rel + 1u64 }
-                                else {
-                                    let dst = (range_start * STORE_RECORD).to_u32()
-                                    let src = (base + range_start * STORE_RECORD).to_u32()
+                                if range_start == u64.MAX {
+                                    range_start = rel
+                                    range_end = rel + 1u64
+                                } else if rel <= range_end + STORE_DIRTY_GAP {
+                                    if rel + 1u64 > range_end { range_end = rel + 1u64 }
+                                } else {
+                                    let bytes = (range_end - range_start) * STORE_RECORD
+                                    upload_bytes += bytes
                                     plan.uploads.push(StoreUpload {
-                                        slot, dst, src,
-                                        bytes: ((range_end - range_start) * STORE_RECORD).to_u32(),
-                                        direct: true, range: true,
+                                        slot, dst: (range_start * STORE_RECORD).to_u32(),
+                                        src: (base + range_start * STORE_RECORD).to_u32(),
+                                        bytes: bytes.to_u32(), direct: true, range: true,
                                     })
                                     range_start = rel
                                     range_end = rel + 1u64
@@ -508,12 +521,21 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
                     c2 += 1u64
                 }
                 if range_start != u64.MAX {
-                    let dst = (range_start * STORE_RECORD).to_u32()
-                    let src = (base + range_start * STORE_RECORD).to_u32()
+                    let bytes = (range_end - range_start) * STORE_RECORD
+                    upload_bytes += bytes
                     plan.uploads.push(StoreUpload {
-                        slot, dst, src,
-                        bytes: ((range_end - range_start) * STORE_RECORD).to_u32(),
-                        direct: true, range: true,
+                        slot, dst: (range_start * STORE_RECORD).to_u32(),
+                        src: (base + range_start * STORE_RECORD).to_u32(),
+                        bytes: bytes.to_u32(), direct: true, range: true,
+                    })
+                }
+                let ranges = plan.uploads.len() - upload_first
+                let group_bytes = total * STORE_RECORD
+                if ranges > STORE_DIRTY_MAX_RANGES || upload_bytes * 2u64 > group_bytes {
+                    plan.uploads.truncate(upload_first)
+                    plan.uploads.push(StoreUpload {
+                        slot, dst: 0u32, src: base.to_u32(),
+                        bytes: group_bytes.to_u32(), direct: true, range: true,
                     })
                 }
             }
