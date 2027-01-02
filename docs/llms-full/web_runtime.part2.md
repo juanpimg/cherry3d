@@ -101,6 +101,7 @@ What the store draws this frame.
 - `runs`: 
 - `tied`: Order sensitive opaque meshes: runs of equal geometry in id order.
 - `uploads`: Instance buffer uploads that do not come from the gathered db staging.
+- `glass_shared`: Big view turn: draw glass from the shared slot like main, no cache.
 
 ### `pub enum StoreStep`
 
