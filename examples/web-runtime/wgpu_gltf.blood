@@ -106,7 +106,7 @@ fn wg_gltf_pass(si: [u32], df: [f32], du: [u32], mut out: [u32], from: u64,
             layout_key = stride * 16u32 + layout
             p = emit_cmd(mut out, p, WG_PIPELINE, WG_SHADER_PBR, state, stride, layout)
         }
-        if !shadow && !normal && mat != material {
+        if !shadow && mat != material {
             material = mat
             p = emit_cmd(mut out, p, WG_MATERIAL, mat, 0u32, 0u32, 0u32)
         }

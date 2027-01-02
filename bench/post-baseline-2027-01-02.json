@@ -1,0 +1,635 @@
+{
+  "source": "docs/scoreboard.json post_* rows (antes de optimizaciones de post)",
+  "date": "2027-01-02T10:38:16.851Z",
+  "environment": {
+    "threeVersion": "188",
+    "webglRenderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2, OpenGL ES 3.2)",
+    "timerQuery": true,
+    "webgpu": {
+      "vendor": "nvidia",
+      "architecture": "lovelace",
+      "timestamp": true
+    },
+    "preciseMemory": true,
+    "gc": true,
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "chromeVersion": "Google Chrome 159.0.8154.112",
+    "width": 1920,
+    "height": 1080,
+    "loads": 5,
+    "frames": 240
+  },
+  "old_post_rows": {
+    "post@gl2": {
+      "cherry_ms": 1.752,
+      "three_ms": 1.223,
+      "verdict": "no valida",
+      "mae": 57.2495
+    },
+    "post@wgpu": {
+      "cherry_ms": 0.116,
+      "three_ms": null,
+      "verdict": "no soportado"
+    }
+  },
+  "rows": {
+    "post_hdr_neutral@gl2": {
+      "label": "post HDR + tonemap neutral + sRGB \u00b7 WebGL2",
+      "metric": "ms/frame incremental",
+      "verdict": "empata",
+      "ratio": 1.351,
+      "errorMetric": "MAE entre motores",
+      "quality": null,
+      "cherry_incr_ms": 0.074,
+      "three_incr_ms": 0.1,
+      "cherry_full_ms": 0.074,
+      "three_full_ms": 0.1,
+      "cherry_base_ms": null,
+      "three_base_ms": null,
+      "cherry_samples": [
+        0.066,
+        0.125,
+        0.106,
+        0.074,
+        0.064
+      ],
+      "three_samples": [
+        0.089,
+        0.171,
+        0.1,
+        0.106,
+        0.091
+      ],
+      "draws": [
+        2,
+        3
+      ]
+    },
+    "post_hdr_neutral@wgpu": {
+      "label": "post HDR + tonemap neutral + sRGB \u00b7 WebGPU",
+      "metric": "ms/frame incremental",
+      "verdict": "pierde",
+      "ratio": 0.915,
+      "errorMetric": "MAE entre motores",
+      "quality": null,
+      "cherry_incr_ms": 0.082,
+      "three_incr_ms": 0.075,
+      "cherry_full_ms": 0.082,
+      "three_full_ms": 0.075,
+      "cherry_base_ms": null,
+      "three_base_ms": null,
+      "cherry_samples": [
+        0.082,
+        0.082,
+        0.082,
+        0.082,
+        0.082
+      ],
+      "three_samples": [
+        0.075,
+        0.075,
+        0.075,
+        0.075,
+        0.075
+      ],
+      "draws": [
+        3,
+        2
+      ]
+    },
+    "post_fxaa@gl2": {
+      "label": "post FXAA 3.11 \u00b7 WebGL2",
+      "metric": "ms/frame incremental",
+      "verdict": "empata",
+      "ratio": 0.929,
+      "errorMetric": "MAE entre motores",
+      "quality": null,
+      "cherry_incr_ms": 0.113,
+      "three_incr_ms": 0.105,
+      "cherry_full_ms": 0.176,
+      "three_full_ms": 0.189,
+      "cherry_base_ms": 0.065,
+      "three_base_ms": 0.086,
+      "cherry_samples": [
+        0.122,
+        0.105,
+        0.132,
+        0.112,
+        0.113
+      ],
+      "three_samples": [
+        0.1,
+        0.217,
+        0.101,
+        0.105,
+        0.123
+      ],
+      "draws": [
+        3,
+        4
+      ]
+    },
+    "post_fxaa@wgpu": {
+      "label": "post FXAA 3.11 \u00b7 WebGPU",
+      "metric": "ms/frame incremental",
+      "verdict": "pierde",
+      "ratio": 0.791,
+      "errorMetric": "MAE entre motores",
+      "quality": null,
+      "cherry_incr_ms": 0.11,
+      "three_incr_ms": 0.087,
+      "cherry_full_ms": 0.192,
+      "three_full_ms": 0.162,
+      "cherry_base_ms": 0.082,
+      "three_base_ms": 0.075,
+      "cherry_samples": [
+        0.11,
+        0.11,
+        0.11,
+        0.108,
+        0.109
+      ],
+      "three_samples": [
+        0.087,
+        0.087,
+        0.087,
+        0.087,
+        0.087
+      ],
+      "draws": [
+        4,
+        2
+      ]
+    },
+    "post_bloom@gl2": {
+      "label": "post bloom (calidad vs gaussiana) \u00b7 WebGL2",
+      "metric": "ms/frame incremental",
+      "verdict": "gana",
+      "ratio": 1.243,
+      "errorMetric": "MAE del halo vs gaussiana ajustada (1/4 res)",
+      "quality": {
+        "metric": "MAE del halo vs gaussiana ajustada (1/4 res)",
+        "cherry": {
+          "error": 3.159,
+          "details": {
+            "sigma": 80,
+            "mae": 3.159,
+            "gain": 48.247,
+            "energy": 4.126,
+            "mean_r": 210.5
+          }
+        },
+        "three": {
+          "error": 4.958,
+          "details": {
+            "sigma": 80,
+            "mae": 4.958,
+            "gain": 117.92,
+            "energy": 9.185,
+            "mean_r": 209.15
+          }
+        }
+      },
+      "cherry_incr_ms": 0.169,
+      "three_incr_ms": 0.21,
+      "cherry_full_ms": 0.245,
+      "three_full_ms": 0.302,
+      "cherry_base_ms": 0.076,
+      "three_base_ms": 0.092,
+      "cherry_samples": [
+        0.199,
+        0.169,
+        0.186,
+        0.168,
+        0.164
+      ],
+      "three_samples": [
+        0.184,
+        0.216,
+        0.196,
+        0.266,
+        0.21
+      ],
+      "draws": [
+        14,
+        16
+      ]
+    },
+    "post_bloom@wgpu": {
+      "label": "post bloom (calidad vs gaussiana) \u00b7 WebGPU",
+      "metric": "ms/frame incremental",
+      "verdict": "no comparable",
+      "ratio": 2.184,
+      "errorMetric": "MAE del halo vs gaussiana ajustada (1/4 res)",
+      "quality": {
+        "metric": "MAE del halo vs gaussiana ajustada (1/4 res)",
+        "cherry": {
+          "error": 3.163,
+          "details": {
+            "sigma": 80,
+            "mae": 3.163,
+            "gain": 48.073,
+            "energy": 4.131,
+            "mean_r": 210.57
+          }
+        },
+        "three": {
+          "error": 2.221,
+          "details": {
+            "sigma": 80,
+            "mae": 2.221,
+            "gain": 47.139,
+            "energy": 3.526,
+            "mean_r": 200.07
+          }
+        }
+      },
+      "cherry_incr_ms": 0.136,
+      "three_incr_ms": 0.297,
+      "cherry_full_ms": 0.218,
+      "three_full_ms": 0.373,
+      "cherry_base_ms": 0.082,
+      "three_base_ms": 0.076,
+      "cherry_samples": [
+        0.136,
+        0.159,
+        0.136,
+        0.183,
+        0.136
+      ],
+      "three_samples": [
+        0.297,
+        0.122,
+        0.308,
+        0.107,
+        0.299
+      ],
+      "draws": [
+        36,
+        46
+      ]
+    },
+    "post_dof@gl2": {
+      "label": "post DoF (calidad vs disco radio 8) \u00b7 WebGL2",
+      "metric": "ms/frame incremental",
+      "verdict": "gana",
+      "ratio": 2.785,
+      "errorMetric": "MAE vs disco radio 8 sobre base com\u00fan (p\u00edxeles afectados)",
+      "quality": {
+        "metric": "MAE vs disco radio 8 sobre base com\u00fan (p\u00edxeles afectados)",
+        "cherry": {
+          "error": 14.116,
+          "details": {
+            "mae": 14.116,
+            "affected_px": 146094
+          }
+        },
+        "three": {
+          "error": 14.701,
+          "details": {
+            "mae": 14.701,
+            "affected_px": 146094
+          }
+        }
+      },
+      "cherry_incr_ms": 0.163,
+      "three_incr_ms": 0.454,
+      "cherry_full_ms": 0.238,
+      "three_full_ms": 0.547,
+      "cherry_base_ms": 0.077,
+      "three_base_ms": 0.091,
+      "cherry_samples": [
+        0.159,
+        0.163,
+        0.179,
+        0.16,
+        0.169
+      ],
+      "three_samples": [
+        0.463,
+        0.444,
+        0.456,
+        0.454,
+        0.454
+      ],
+      "draws": [
+        4,
+        6
+      ]
+    },
+    "post_dof@wgpu": {
+      "label": "post DoF (calidad vs disco radio 8) \u00b7 WebGPU",
+      "metric": "ms/frame incremental",
+      "verdict": "gana",
+      "ratio": 4.619,
+      "errorMetric": "MAE vs disco radio 8 sobre base com\u00fan (p\u00edxeles afectados)",
+      "quality": {
+        "metric": "MAE vs disco radio 8 sobre base com\u00fan (p\u00edxeles afectados)",
+        "cherry": {
+          "error": 13.947,
+          "details": {
+            "mae": 13.947,
+            "affected_px": 146397
+          }
+        },
+        "three": {
+          "error": 21.024,
+          "details": {
+            "mae": 21.024,
+            "affected_px": 146397
+          }
+        }
+      },
+      "cherry_incr_ms": 0.139,
+      "three_incr_ms": 0.642,
+      "cherry_full_ms": 0.215,
+      "three_full_ms": 0.715,
+      "cherry_base_ms": 0.082,
+      "three_base_ms": 0.072,
+      "cherry_samples": [
+        0.152,
+        0.139,
+        0.128,
+        0.137,
+        0.15
+      ],
+      "three_samples": [
+        0.642,
+        0.607,
+        0.647,
+        0.642,
+        0.644
+      ],
+      "draws": [
+        16,
+        37
+      ]
+    },
+    "post_ao@gl2": {
+      "label": "post AO (calidad vs 128 rayos) \u00b7 WebGL2",
+      "metric": "ms/frame incremental",
+      "verdict": "no comparable",
+      "ratio": 0.796,
+      "errorMetric": "affected_mae AO vs trazado 128 rayos",
+      "quality": {
+        "metric": "affected_mae AO vs trazado 128 rayos",
+        "cherry": {
+          "error": 0.1118,
+          "details": {
+            "mae": 0.0082,
+            "rmse": 0.0372,
+            "affected_mae": 0.1118,
+            "affected_rmse": 0.1375,
+            "affected_px": 9475,
+            "mean_ao": 0.9881
+          }
+        },
+        "three": {
+          "error": 0.1608,
+          "details": {
+            "mae": 0.0058,
+            "rmse": 0.0423,
+            "affected_mae": 0.1608,
+            "affected_rmse": 0.2243,
+            "affected_px": 4600,
+            "mean_ao": 0.9993
+          }
+        },
+        "ref": {
+          "rays": 128,
+          "step": 4,
+          "grid": [
+            480,
+            270
+          ],
+          "mean_ao": 0.9937
+        }
+      },
+      "cherry_incr_ms": 0.46,
+      "three_incr_ms": 0.366,
+      "cherry_full_ms": 0.525,
+      "three_full_ms": 0.45,
+      "cherry_base_ms": 0.065,
+      "three_base_ms": 0.086,
+      "cherry_samples": [
+        0.45,
+        0.465,
+        0.463,
+        0.46,
+        0.459
+      ],
+      "three_samples": [
+        0.363,
+        0.367,
+        0.366,
+        0.367,
+        0.363
+      ],
+      "draws": [
+        5,
+        8
+      ]
+    },
+    "post_ao@wgpu": {
+      "label": "post AO (calidad vs 128 rayos) \u00b7 WebGPU",
+      "metric": "ms/frame incremental",
+      "verdict": "pierde",
+      "ratio": 0.132,
+      "errorMetric": "affected_mae AO vs trazado 128 rayos",
+      "quality": {
+        "metric": "affected_mae AO vs trazado 128 rayos",
+        "cherry": {
+          "error": 0.2969,
+          "details": {
+            "mae": 0.0232,
+            "rmse": 0.0881,
+            "affected_mae": 0.2969,
+            "affected_rmse": 0.3152,
+            "affected_px": 10135,
+            "mean_ao": 0.9723
+          }
+        },
+        "three": {
+          "error": 0.089,
+          "details": {
+            "mae": 0.0033,
+            "rmse": 0.0234,
+            "affected_mae": 0.089,
+            "affected_rmse": 0.123,
+            "affected_px": 4668,
+            "mean_ao": 0.9969
+          }
+        },
+        "ref": {
+          "rays": 128,
+          "step": 4,
+          "grid": [
+            480,
+            270
+          ],
+          "mean_ao": 0.9937
+        }
+      },
+      "cherry_incr_ms": 1.433,
+      "three_incr_ms": 0.189,
+      "cherry_full_ms": 1.515,
+      "three_full_ms": 0.258,
+      "cherry_base_ms": 0.082,
+      "three_base_ms": 0.069,
+      "cherry_samples": [
+        1.224,
+        1.223,
+        1.433,
+        1.464,
+        1.455
+      ],
+      "three_samples": [
+        0.188,
+        0.204,
+        0.188,
+        0.199,
+        0.189
+      ],
+      "draws": [
+        18,
+        16
+      ]
+    },
+    "post_taa_static@gl2": {
+      "label": "post TAA est\u00e1tico 32 frames \u00b7 WebGL2",
+      "metric": "ms/frame incremental",
+      "verdict": "gana",
+      "ratio": 2.292,
+      "errorMetric": "edge_rmse vs SSAA 8x8 propia (com\u00fan como detalle)",
+      "quality": {
+        "metric": "edge_rmse vs SSAA 8x8 propia (com\u00fan como detalle)",
+        "cherry": {
+          "error": 4.404,
+          "details": {
+            "own": {
+              "mae": 0.036,
+              "rmse": 0.911,
+              "edge_mae": 0.685,
+              "edge_rmse": 4.404
+            },
+            "common": {
+              "mae": 0.458,
+              "rmse": 2.621,
+              "edge_mae": 6.517,
+              "edge_rmse": 10.946
+            }
+          }
+        },
+        "three": {
+          "error": 4.671,
+          "details": {
+            "own": {
+              "mae": 0.046,
+              "rmse": 0.959,
+              "edge_mae": 1.017,
+              "edge_rmse": 4.671
+            },
+            "common": {
+              "mae": 0.046,
+              "rmse": 0.959,
+              "edge_mae": 1.017,
+              "edge_rmse": 4.671
+            }
+          }
+        }
+      },
+      "cherry_incr_ms": 0.096,
+      "three_incr_ms": 0.22,
+      "cherry_full_ms": 0.154,
+      "three_full_ms": 0.303,
+      "cherry_base_ms": 0.066,
+      "three_base_ms": 0.088,
+      "cherry_samples": [
+        0.104,
+        0.082,
+        0.096,
+        0.088,
+        0.11
+      ],
+      "three_samples": [
+        0.25,
+        0.245,
+        0.211,
+        0.215,
+        0.22
+      ],
+      "draws": [
+        3,
+        5
+      ]
+    },
+    "post_taa_static@wgpu": {
+      "label": "post TAA est\u00e1tico 32 frames \u00b7 WebGPU",
+      "metric": "ms/frame incremental",
+      "verdict": "gana",
+      "ratio": 2.56,
+      "errorMetric": "edge_rmse vs SSAA 8x8 propia (com\u00fan como detalle)",
+      "quality": {
+        "metric": "edge_rmse vs SSAA 8x8 propia (com\u00fan como detalle)",
+        "cherry": {
+          "error": 4.406,
+          "details": {
+            "own": {
+              "mae": 0.036,
+              "rmse": 0.911,
+              "edge_mae": 0.686,
+              "edge_rmse": 4.406
+            },
+            "common": {
+              "mae": 0.458,
+              "rmse": 2.622,
+              "edge_mae": 6.523,
+              "edge_rmse": 10.961
+            }
+          }
+        },
+        "three": {
+          "error": 5.426,
+          "details": {
+            "own": {
+              "mae": 0.09,
+              "rmse": 1.116,
+              "edge_mae": 1.938,
+              "edge_rmse": 5.426
+            },
+            "common": {
+              "mae": 0.09,
+              "rmse": 1.116,
+              "edge_mae": 1.938,
+              "edge_rmse": 5.426
+            }
+          }
+        }
+      },
+      "cherry_incr_ms": 0.1,
+      "three_incr_ms": 0.256,
+      "cherry_full_ms": 0.183,
+      "three_full_ms": 0.331,
+      "cherry_base_ms": 0.082,
+      "three_base_ms": 0.075,
+      "cherry_samples": [
+        0.101,
+        0.097,
+        0.101,
+        0.075,
+        0.1
+      ],
+      "three_samples": [
+        0.254,
+        0.262,
+        0.256,
+        0.271,
+        0.254
+      ],
+      "draws": [
+        134,
+        136
+      ]
+    }
+  }
+}
