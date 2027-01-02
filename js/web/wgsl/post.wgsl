@@ -655,7 +655,7 @@ fn bloom_bright(c: vec3f) -> vec3f {
     let ds = vec2f(textureDimensions(t1));
     let up = sample_gl(t0, (vec2f(o) + 0.5) / ds).rgb;
     let base = load_gl(t1, o).rgb;
-    return vec4f(base + up, 1.0);
+    return vec4f(base + up * 0.85, 1.0);
 }
 @fragment fn fs_bloom_comp(v: V) -> @location(0) vec4f {
     let o = gl_fc(v.pos);

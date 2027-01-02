@@ -243,6 +243,7 @@ test "post: bloom uses bilinear 3x3/13-tap reads and 2-read up/composite" {
         assert wgsl.contains("0.13340673")
         assert wgsl.contains("sample_gl(t0, (vec2f(o) + 0.5) / ds)")
         assert wgsl.contains("sample_gl(t1, (vec2f(o) + 0.5) / ds)")
+        assert wgsl.contains("base + up * 0.85")
     }
 }
 
