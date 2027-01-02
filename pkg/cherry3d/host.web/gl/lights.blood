@@ -165,7 +165,7 @@ uniform sampler2D blut;
 uniform mat4 lvp[12];
 uniform highp sampler2D smap;
 uniform vec4 spar[8];
-uniform sampler2D lights;
+uniform highp sampler2D lights;
 uniform vec4 tpar;
 #ifdef EXT_TRANSMISSION
 uniform sampler2D ts;

@@ -936,6 +936,7 @@ fn	cherry3d.host.web.gl	floats_bytes	pub fn floats_bytes(xs: [f32]) -> Vec<u8>	U
 fn	cherry3d.host.web.gl	gi_lit_fn	pub fn gi_lit_fn() -> str	Variant of the probe function for the punctual-lit shader: `spar`/`tpar` belong to light shadows and tile masks there and `x0`..`x5` to physical extensions, so GI uses `x13`/`x14` (the punctual shader already declares `lights` and `tpar`).	docs/llms-full/cherry3d.host.web.gl.md
 fn	cherry3d.host.web.gl	glsl_web_inst_lit_fs	pub fn glsl_web_inst_lit_fs(linear: bool) -> str	Builds the punctual-lit instanced fragment shader of the mesh store, from the same light declarations and loop as the classic simple lit shader.	docs/llms-full/cherry3d.host.web.gl.md
 fn	cherry3d.host.web.gl	glsl_web_simple_lit_fs	pub fn glsl_web_simple_lit_fs() -> str	Simple Lambert-like scene fragment shader with punctual lights, used only when the runtime has active punctual lights; the zero-light program in the JS bridge stays untouched.	docs/llms-full/cherry3d.host.web.gl.md
+fn	cherry3d.host.web.gl	glsl_web_std_fs	pub fn glsl_web_std_fs() -> str	Metallic-roughness fragment shader for runtime meshes with a standard material: the direct, punctual and no-environment indirect terms of the glTF PBR shader, with an analytic DFG fit instead of the LUT. `pp` holds metalness, roughness and...	docs/llms-full/cherry3d.host.web.gl.md
 fn	cherry3d.host.web.gl	mat4_floats	pub fn mat4_floats(m: math.Mat4) -> [f32; 16]	The sixteen floats of `m`, column-major, as an owned array.	docs/llms-full/cherry3d.host.web.gl.md
 fn	cherry3d.host.web.gl	replay	pub fn replay(session: u32, f: GlFrame) -> GlStats needs { Gl } fails { GlError }	Uploads the frame and replays it on the GPU, returning what it drew.	docs/llms-full/cherry3d.host.web.gl.md
 fn	cherry3d.host.web.gl	replay_commands	pub fn replay_commands(session: u32, cmds: [cherry3d.render.gpu.GpuCommand], clear: [f32; 3], stride: u32) -> GlStats needs { Gl } fails { GlError }	Replays a state-deduplicated `GpuCommand` stream from `cherry3d.render.gpu` directly on WebGL2 using Blood-owned resource IDs (M7/M11 unification).	docs/llms-full/cherry3d.host.web.gl.md
@@ -3740,6 +3741,7 @@ const	web_runtime	F_LDIR_Z	pub const F_LDIR_Z: u64	Directional light direction Z
 const	web_runtime	F_MAT_BASE	pub const F_MAT_BASE: u64	Base of the material table (4 f32 per material).	docs/llms-full/web_runtime.md
 const	web_runtime	F_MESH_BASE	pub const F_MESH_BASE: u64	Base of the mesh model matrices (16 f32 per mesh).	docs/llms-full/web_runtime.md
 const	web_runtime	F_NEAR	pub const F_NEAR: u64	Near plane.	docs/llms-full/web_runtime.md
+const	web_runtime	F_ORTHO_HEIGHT	pub const F_ORTHO_HEIGHT: u64	World height of an orthographic view; 0 selects the perspective camera.	docs/llms-full/web_runtime.md
 const	web_runtime	F_POST_BLOOM_STRENGTH	pub const F_POST_BLOOM_STRENGTH: u64	`sf` offset: bloom strength.	docs/llms-full/web_runtime.md
 const	web_runtime	F_POST_BLOOM_THRESH	pub const F_POST_BLOOM_THRESH: u64	`sf` offset: bloom luminance threshold.	docs/llms-full/web_runtime.md
 const	web_runtime	F_POST_DOF_APERTURE	pub const F_POST_DOF_APERTURE: u64	`sf` offset: DOF aperture (CoC pixels per depth unit).	docs/llms-full/web_runtime.md
@@ -3862,6 +3864,7 @@ const	web_runtime	I_MAT_LO	pub const I_MAT_LO: u64	`si` word: low half of the ex
 const	web_runtime	I_MAT_MAGIC	pub const I_MAT_MAGIC: u64	`si` word: `MAGIC` when the extended material table handle is valid.	docs/llms-full/web_runtime.md
 const	web_runtime	I_MESH_BASE	pub const I_MESH_BASE: u64	Per-mesh (geometry_id, material_id) pairs.	docs/llms-full/web_runtime.md
 const	web_runtime	I_MESH_COUNT	pub const I_MESH_COUNT: u64	Number of meshes in the scene.	docs/llms-full/web_runtime.md
+const	web_runtime	I_MESH_PBR_BASE	pub const I_MESH_PBR_BASE: u64	Per-mesh standard material word: 0 for a flat material, otherwise `PBR_STD | metalness << 16 | roughness << 8` (unorm8 each).	docs/llms-full/web_runtime.md
 const	web_runtime	I_MESH_VISIBLE_BASE	pub const I_MESH_VISIBLE_BASE: u64	Per-mesh visibility flag.	docs/llms-full/web_runtime.md
 const	web_runtime	I_PARTICLE_COUNT	pub const I_PARTICLE_COUNT: u64	`si`: particle count (1..1048575).	docs/llms-full/web_runtime.md
 const	web_runtime	I_PARTICLE_ENABLED	pub const I_PARTICLE_ENABLED: u64	`si`: GPU particles enabled (0/1).	docs/llms-full/web_runtime.md
@@ -3990,6 +3993,7 @@ const	web_runtime	OP_UPLOAD_DB	pub const OP_UPLOAD_DB: u32	Opcode: upload `db` b
 const	web_runtime	OP_UPLOAD_REF	pub const OP_UPLOAD_REF: u32	Opcode: upload a buffer slice referenced in `db`.	docs/llms-full/web_runtime.md
 const	web_runtime	OUT_DRAWS	pub const OUT_DRAWS: u64	Base of the packed draw records in the command output.	docs/llms-full/web_runtime.md
 const	web_runtime	OUT_OPAQUE_COUNT	pub const OUT_OPAQUE_COUNT: u64	Number of opaque draws in the command header.	docs/llms-full/web_runtime.md
+const	web_runtime	PBR_STD	pub const PBR_STD: u32	Marks a standard material in the mesh PBR word.	docs/llms-full/web_runtime.md
 const	web_runtime	POST_FLAG_ALL	pub const POST_FLAG_ALL: u32	Mask of all post flags.	docs/llms-full/web_runtime.md
 const	web_runtime	POST_FLAG_BLOOM	pub const POST_FLAG_BLOOM: u32	Enable the multilevel bloom pyramid.	docs/llms-full/web_runtime.md
 const	web_runtime	POST_FLAG_DOF	pub const POST_FLAG_DOF: u32	Enable depth-of-field.	docs/llms-full/web_runtime.md
