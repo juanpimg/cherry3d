@@ -29,6 +29,8 @@
 - **Corregido (WebGPU):** con sombras en cascada, las mallas podían dibujarse
   con la posición de otra si alguna quedaba fuera de cámara o era transparente;
   la pasada de sombras pisaba los datos de la pasada de color.
+- **Corregido (web):** una esfera con más de 1365 vértices (p. ej.
+  `[r, 48, 32]`) rompía el runtime; ahora llegan hasta 10000.
 - **Nuevo (`@cherry3d/web/api`):** `roughness` y `metalness` en `app.mesh` y
   `app.material`, como `MeshStandardMaterial`, con luces y sombras en WebGL2 y
   WebGPU (`{ standard: true }` u otra opción del runtime completo). Pendiente:

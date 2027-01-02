@@ -83,8 +83,18 @@ fn state_add_geometry(mut sf: [f32], mut si: [u32], kind: u32,
 fn geometry_data(sf: [f32], si: [u32], id: u32) -> (Vec<f32>, Vec<u32>, u32) {
     let kind = si[I_GEOM_KIND_BASE + id.to_u64()]
     let f = F_GEOM_BASE + id.to_u64() * F_GEOM_STRIDE
-    let verts = Vec.filled<f32>(8192u64, 0.0f32)
-    let idx = Vec.filled<u32>(8192u64, 0u32)
+    // Boxes, planes and custom meshes fit 8192 words; a sphere grows with its
+    // segments.
+    let vcap = 8192u64
+    let icap = 8192u64
+    if kind == 1u32 {
+        let ws = sf[f + 1u64].to_u64()
+        let hs = sf[f + 2u64].to_u64()
+        vcap = std.num.max(vcap, (ws + 1u64) * (hs + 1u64) * 6u64)
+        icap = std.num.max(icap, ws * hs * 6u64)
+    }
+    let verts = Vec.filled<f32>(vcap, 0.0f32)
+    let idx = Vec.filled<u32>(icap, 0u32)
     let vlen = 0u64
     let ilen = 0u64
     let count = if kind == 0u32 {
