@@ -15,7 +15,7 @@
 
 Contexto local: [pkg/cherry3d/host.web/gl/AGENTS.md](../../pkg/cherry3d/host.web/gl/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 136 items en 17 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 137 items en 17 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `pkg/cherry3d/host.web/gl/batch.blood`
 
@@ -110,6 +110,11 @@ the same light declarations and loop as the classic simple lit shader.
 
 ## `pkg/cherry3d/host.web/gl/lights.blood`
 
+### `pub const GLSL_WEB_MAP_VS: str`
+
+Vertex shader of textured standard meshes: adds the object position and the
+object normal that picks the face of a box.
+
 ### `pub const GLSL_WEB_PBR_PUNCT_ANCHOR: str`
 
 Anchor in the punctual fragment shader where probe GI replaces irradiance.
@@ -131,7 +136,7 @@ Simple Lambert-like scene fragment shader with punctual lights, used only
 when the runtime has active punctual lights; the zero-light program in the
 JS bridge stays untouched.
 
-### `pub fn glsl_web_std_fs() -> str`
+### `pub fn glsl_web_std_fs(map: bool) -> str`
 
 Metallic-roughness fragment shader for runtime meshes with a standard
 material: the direct, punctual and no-environment indirect terms of the

@@ -30,10 +30,11 @@ const OP_UPLOAD = 4, OP_UPLOAD_REF = 12, WG_FRAME = 41, WG_RECORDS = 42, WG_PASS
   WG_LIGHTS = 68, WG_LIGHT_SHADOWS = 69, WG_SHADOW_ATLAS = 70, WG_SHADOW_VIEWPORT = 71,
   WG_GPU_UPLOAD = 72, WG_GPU_SETUP = 73, WG_GPU_CULL = 74, WG_GPU_DRAW = 75, WG_HIZ_BUILD = 77,
   WG_PARTICLE_INIT = 80, WG_PARTICLE_STEP = 81, WG_PARTICLE_DRAW = 82,
-  WG_SSR_UNIFORM = 83, WG_SSR_DRAW = 84, WG_GI_UPLOAD = 85, WG_BONES_DB = 86;
+  WG_SSR_UNIFORM = 83, WG_SSR_DRAW = 84, WG_GI_UPLOAD = 85, WG_BONES_DB = 86,
+  WG_MESH_TEX = 87;
 const RECORD_BYTES = 128, MATERIAL_BYTES = 256, BONE_BYTES = 8 * 64 * 64;
 const BLEND = 1, DEPTH_WRITE = 2, CULL = 4, SHADOW = 8, LINEAR = 16, NORMAL = 32,
-  LIT = 64, TILED = 128, INDIRECT = 256, VARIANT_SHIFT = 8, PSHADOW = 1 << 25, STD = 1 << 26;
+  LIT = 64, TILED = 128, INDIRECT = 256, VARIANT_SHIFT = 8, PSHADOW = 1 << 25, STD = 1 << 26, MAP = 1 << 27;
 const SHADOW_ATLAS = 1024, SHADOW_SLOTS = 12, SHADOW_STRIDE = 512;
 const INDIRECT_STRIDE = 32, STORE_RECORD = 64, ZERO_VP = new Uint32Array(16);
 const SHADER_MESH = 0, SHADER_PBR = 1, SHADER_POST = 3, SHADER_CULL = 4, SHADER_HIZ = 5, SHADER_MESH_SHADOW = 6;
@@ -111,6 +112,8 @@ async function createShared(sourcesP) {
   const pbrGiLayout = layoutOf(pbrEntries.concat([[F, storage]]));
   const materialLayout = layoutOf([0, 1, 2, 3, 4, 5].map(() => [F, { texture: {} }])
     .concat([0, 1, 2, 3, 4, 5].map(() => [F, { sampler: {} }])));
+  // Colour texture of a textured mesh: image, sampler and shape of the geometry.
+  const mapLayout = layoutOf([[F, { texture: {} }], [F, { sampler: {} }], [F, uniform]]);
   const primLayout = layoutOf([[V | F, uniform], [F, { texture: {} }], [F, { sampler: {} }]]);
   const postLayout = layoutOf([[F, { buffer: { type: 'uniform', hasDynamicOffset: true } }],
     [F, { texture: {} }], [F, { texture: {} }], [F, { texture: {} }],
@@ -152,6 +155,7 @@ async function createShared(sourcesP) {
   ]);
   const pipelineLayout = (...bindGroupLayouts) => device.createPipelineLayout({ bindGroupLayouts });
   const layouts = { mesh: pipelineLayout(meshLayout),
+    meshMap: pipelineLayout(meshLayout, mapLayout), map: mapLayout,
     meshFlat: pipelineLayout(meshFlatLayout),
     meshFlatIndirect: pipelineLayout(meshFlatIndirectLayout),
     shadow: pipelineLayout(shadowLayout),
@@ -239,7 +243,7 @@ function makeGpu(shared) {
     preparePipeline: shared.preparePipeline, cullPipeline: shared.cullPipeline,
     hizPipelines: shared.hizPipelines,
     owned: new Set(), buffers: [], pipelines: new Map(), textures: new Map(),
-    samplers: new Map(), materialGroups: [], records: null, depth: null, bundle: null,
+    samplers: new Map(), mapGroups: new Map(), materialGroups: [], records: null, depth: null, bundle: null,
     cube: null, lut: null, shadow: null, materials: null, mipmaps: null,
     primPipelines: [], primCounts: [0, 0, 0], primAtlas: null, primUrl: '',
     postPipelines: new Map(), postGroups: new Map(), postTargets: new Map(),
@@ -609,6 +613,22 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     return texture;
   };
 
+  // Bind group 1 of textured meshes, one per image and geometry shape.
+  const mapGroup = (word, sx, sy, sz) => {
+    const key = `map,${word},${sx},${sy},${sz}`;
+    let group = gpu.mapGroups.get(key);
+    if (group) return group;
+    const shape = gpu.buffer(16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
+    gpu.device.queue.writeBuffer(shape, 0, new Float32Array(
+      [word >>> 16, fromBits(sx), fromBits(sy), fromBits(sz)]));
+    group = gpu.device.createBindGroup({ layout: gpu.layouts.map, entries: [
+      { binding: 0, resource: imageTexture(word & 0xffff, 1).createView() },
+      { binding: 1, resource: materialSampler(0) },
+      { binding: 2, resource: { buffer: shape } }] });
+    gpu.mapGroups.set(key, group);
+    return group;
+  };
+
   // RGBA16F cube (`faces` 6) or 2D texture from tightly packed f32 mips in `db`.
   const floatTexture = (offset, edge, levels, faces) => {
     const texture = gpu.texture({ size: [edge, edge, faces], format: 'rgba16float', mipLevelCount: levels,
@@ -694,12 +714,13 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
         : kind === 'litShadow' ? { LIT: lit ? 1 : 0 } : undefined;
     const fragment = kind === 'shadow' || kind === 'litShadow' || kind === 'meshShadow' ? undefined : {
       module,
-      entryPoint: flat ? 'fs_flat' : std ? (flags & LINEAR ? 'fs_std_linear' : 'fs_std')
+      entryPoint: flat ? 'fs_flat'
+        : std ? (flags & MAP ? 'fs_map' : 'fs_std') + (flags & LINEAR ? '_linear' : '')
         : (flags & NORMAL ? 'fs_normal' : (flags & LINEAR ? 'fs_linear' : 'fs')),
       targets: [{ format: target, blend }],
       constants,
     };
-    const entryPoint = std ? 'vs_std' : kind === 'meshShadow' ? 'vs_shadow' : kind === 'mesh'
+    const entryPoint = std ? (flags & MAP ? 'vs_map' : 'vs_std') : kind === 'meshShadow' ? 'vs_shadow' : kind === 'mesh'
       ? (flat ? (indirect ? 'vs_indirect_flat' : instanced ? 'vs_inst_flat' : 'vs_flat')
         : (indirect ? 'vs_indirect' : instanced ? 'vs_inst' : 'vs'))
       : kind === 'litShadow' ? (instanced ? 'vs_inst_shadow_lit' : 'vs_shadow_lit')
@@ -708,7 +729,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     const layoutKind = kind === 'meshShadow' ? 'litShadow' : flat ? (indirect ? 'meshFlatIndirect' : 'meshFlat') : kind;
     entry = { kind, bindKind: layoutKind, zero: kind !== 'mesh' && buffers.length > 1,
       pipeline: gpu.device.createRenderPipeline({
-      layout: gpu.layouts[layoutKind],
+      layout: gpu.layouts[std && flags & MAP ? 'meshMap' : layoutKind],
       vertex: { module, entryPoint, buffers, constants },
       fragment,
       primitive: { cullMode: flags & CULL ? 'back' : 'none' },
@@ -1193,6 +1214,8 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
         // litShadow bind group 0 carries a dynamic offset set by WG_SHADOW_VIEWPORT.
         if (entry.bindKind !== 'litShadow') target.setBindGroup(0, frameGroup(entry.bindKind || entry.kind));
         if (entry.zero) target.setVertexBuffer(1, gpu.zero);
+      } else if (op === WG_MESH_TEX) {
+        (list || pass).setBindGroup(1, mapGroup(a, b, c, d));
       } else if (op === WG_MATERIAL) {
         (list || pass).setBindGroup(1, gpu.materialGroups[a]);
       } else if (op === WG_PRIM_UNIFORM) {
@@ -1450,6 +1473,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     get device() { return gpu.device; },
     // Same wrapper as the WebGL2 bridge: the showcase and the SDK call
     // `exports.cherry3d_sdk_dynres(si, enabled)` with the slice length hidden.
+    images,
     exports: wasm.cherry3d_sdk_dynres
       ? { ...wasm, cherry3d_sdk_dynres: (si, enabled) => wasm.cherry3d_sdk_dynres(si, SI, enabled ? 1 : 0) }
       : wasm,

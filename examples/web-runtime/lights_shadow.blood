@@ -256,7 +256,7 @@ fn lights_shadow_uniforms(mut si: [u32], mut out: [u32], p: u64, prog: u32) -> u
     if si[I_LIGHT_SHADOW_PROG] == prog { return p }
     si[I_LIGHT_SHADOW_PROG] = prog
     if si[I_LIGHT_FLAGS] == 0u32 { return p }
-    if prog != P_SIMPLE_LIT && prog != P_STD && prog != P_INST_LIT && prog != P_INST_LIT_LINEAR
+    if prog != P_SIMPLE_LIT && prog != P_STD && prog != P_MAP && prog != P_INST_LIT && prog != P_INST_LIT_LINEAR
         && prog < P_PBR_PUNCT_BASE { return p }
     let q = emit_cmd(mut out, p, OP_UNIFORM_MAT4_N, U_LIGHT_VP, SHADOW_MATRICES.to_u32(), 1u32,
         DF_SHADOW_VP.to_u32())
