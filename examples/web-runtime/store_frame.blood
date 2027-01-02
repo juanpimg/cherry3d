@@ -87,6 +87,8 @@ pub struct StorePlan {
     tied: Vec<StoreBatch>
     /// Instance buffer uploads that do not come from the gathered db staging.
     uploads: Vec<StoreUpload>
+    /// Big view turn: draw glass from the shared slot like main, no cache.
+    glass_shared: bool
 }
 
 /// Copies the instanced GLSL sources into `db` after the earlier shaders.
@@ -393,6 +395,7 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
     let plan = StorePlan {
         opaque: Vec.new<StoreBatch>(), glass: Vec.new<StoreStep>(), runs: 0u64,
         tied: Vec.new<StoreBatch>(), uploads: Vec.new<StoreUpload>(),
+        glass_shared: false,
     }
     let at = stage
     let g = 0u64
@@ -575,10 +578,14 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
         s.mask_valid = true
     }
     at = store_tied_runs(mut s, si, mut plan, mut db, at, gltf, frustum)
-    let glass_sig = if s.glass_chunks < s.chunks.len() {
+    let vz = view.z_axis
+    let facing = vz.x * s.glass_prev_zx + vz.y * s.glass_prev_zy + vz.z * s.glass_prev_zz
+    let big_turn = !gltf && s.glass_valid && facing <= 0.5f32
+    plan.glass_shared = big_turn
+    let glass_sig = if s.glass_chunks < s.chunks.len() && !big_turn {
         store_glass_sig(s, si, stage, lost, classic_depths, gltf)
     } else { 0u64 }
-    let cache_hit = !gltf && s.glass_valid && s.glass_sig == glass_sig
+    let cache_hit = !big_turn && !gltf && s.glass_valid && s.glass_sig == glass_sig
     if cache_hit {
         for st in s.glass_steps {
             match st {
@@ -590,9 +597,7 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
         }
         plan.runs = s.glass_runs
     } else {
-        let vz = view.z_axis
-        let facing = vz.x * s.glass_prev_zx + vz.y * s.glass_prev_zy + vz.z * s.glass_prev_zz
-        let use_prev = !gltf && s.glass_valid && s.glass_prev_layout == s.layout_ver
+        let use_prev = !gltf && !big_turn && s.glass_valid && s.glass_prev_layout == s.layout_ver
             && facing > 0.5f32
         s.glass.clear()
         if use_prev {
@@ -674,12 +679,17 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
             }
             let _ = store_glass_sort(mut s.glass, false)
         }
-        let reuse_runs = !gltf && s.glass_valid && s.glass_prev_layout == s.layout_ver
+        let reuse_runs = !gltf && !big_turn && s.glass_valid && s.glass_prev_layout == s.layout_ver
             && s.glass_prev_ver == s.state_ver && !lost
         let new_sigs = Vec.new<u64>()
         at = store_interleave(s, mut plan, mut db, at, classic_depths, gltf, reuse_runs,
             s.glass_run_sigs.view_of(), mut new_sigs)
-        if !gltf {
+        if !gltf && big_turn {
+            s.glass_valid = false
+            s.glass_prev.clear()
+            s.glass_steps.clear()
+            s.glass_run_sigs.clear()
+        } else if !gltf {
             s.glass_prev.clear()
             for gg in s.glass { s.glass_prev.push(gg) }
             s.glass_run_sigs = new_sigs

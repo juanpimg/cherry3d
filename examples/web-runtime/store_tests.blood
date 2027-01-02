@@ -673,8 +673,10 @@ test "web_runtime store: transparent order and uploads are cached until camera o
     let i = 0u64
     while i < draws0.len() { assert draws0[i] == draws1[i]; i += 1u64 }
 
-    // Camera change from the other side reverses the order and re-uploads.
+    // A 180-degree turn uses the shared glass path and rebuilds the cache.
     rig.sf[F_CAM_YAW] = 3.14159265f32
+    let _ = store_frame(mut rig)
+    assert store_upload_cmds(rig.out).len() > 0u64
     let _ = store_frame(mut rig)
     assert store_upload_cmds(rig.out).len() > 0u64
     let _ = store_frame(mut rig)
