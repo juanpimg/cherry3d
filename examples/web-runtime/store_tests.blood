@@ -688,3 +688,44 @@ test "web_runtime store: transparent order and uploads are cached until camera o
     let _ = store_frame(mut rig)
     assert store_upload_cmds(rig.out).len() == 0u64
 }
+
+test "web_runtime store: glass insertion sort is bounded and matches full sort" {
+    let n = 128u32
+    let g = Vec.new<StoreGlass>()
+    let i = 0u32
+    while i < n {
+        g.push(StoreGlass { depth: i.to_f32(), id: i, slot: i, geom: 0u32 })
+        i += 1u32
+    }
+    let h = Vec.new<StoreGlass>()
+    for x in g { h.push(x) }
+    let fell = store_glass_sort(mut g, true)
+    assert fell
+    let _ = store_glass_sort(mut h, false)
+    assert g.len() == h.len()
+    let k = 0u64
+    while k < g.len() {
+        assert g[k].id == h[k].id && g[k].depth == h[k].depth
+        k += 1u64
+    }
+    // A tiny crossing stays on the insertion path and still matches.
+    let small = Vec.new<StoreGlass>()
+    let j = 0u32
+    while j < 32u32 {
+        small.push(StoreGlass { depth: (32u32 - j).to_f32(), id: j, slot: j, geom: 0u32 })
+        j += 1u32
+    }
+    let tmp = small[3u64]
+    small[3u64] = small[4u64]
+    small[4u64] = tmp
+    let ref = Vec.new<StoreGlass>()
+    for x in small { ref.push(x) }
+    let fell_small = store_glass_sort(mut small, true)
+    assert !fell_small
+    let _ = store_glass_sort(mut ref, false)
+    let m = 0u64
+    while m < small.len() {
+        assert small[m].id == ref[m].id && small[m].depth == ref[m].depth
+        m += 1u64
+    }
+}

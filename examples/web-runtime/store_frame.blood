@@ -342,29 +342,40 @@ fn store_glass_before(a: StoreGlass, b: StoreGlass) -> bool {
 }
 
 /// Sorts transparents back-to-front; an almost sorted list from the previous
-/// frame only shifts the few elements whose depth crossed.
-fn store_glass_sort(mut g: Vec<StoreGlass>, almost: bool) {
+/// frame only shifts the few elements whose depth crossed. Insertion shifts
+/// are bounded to `8 * n`; a larger jump falls back to `sort_by`. Returns
+/// true when the fallback ran.
+fn store_glass_sort(mut g: Vec<StoreGlass>, almost: bool) -> bool {
     if almost {
+        let budget = g.len() * 8u64
+        let moves = 0u64
+        let aborted = false
         let i = 1u64
-        while i < g.len() {
+        while i < g.len() && !aborted {
             let item = g[i]
             let j = i
             while j > 0u64 && store_glass_before(item, g[j - 1u64]) {
                 g[j] = g[j - 1u64]
                 j -= 1u64
+                moves += 1u64
+                if moves > budget {
+                    aborted = true
+                    break
+                }
             }
             g[j] = item
-            i += 1u64
+            if !aborted { i += 1u64 }
         }
-    } else {
-        g.sort_by { (a, b) -> std.Ordering =>
-            if a.depth > b.depth { std.Ordering.Less }
-            else if a.depth < b.depth { std.Ordering.Greater }
-            else if a.id < b.id { std.Ordering.Less }
-            else if a.id > b.id { std.Ordering.Greater }
-            else { std.Ordering.Equal }
-        }
+        if !aborted { return false }
     }
+    g.sort_by { (a, b) -> std.Ordering =>
+        if a.depth > b.depth { std.Ordering.Less }
+        else if a.depth < b.depth { std.Ordering.Greater }
+        else if a.id < b.id { std.Ordering.Less }
+        else if a.id > b.id { std.Ordering.Greater }
+        else { std.Ordering.Equal }
+    }
+    true
 }
 
 /// Culls the store into `db` from `stage`; `gltf` plans GLB instances.
@@ -598,7 +609,7 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
                 }
                 c += 1u64
             }
-            store_glass_sort(mut s.glass, true)
+            let _ = store_glass_sort(mut s.glass, true)
         } else {
             let c = s.glass_chunks
             while c < s.chunks.len() {
@@ -623,7 +634,7 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
                 }
                 c += 1u64
             }
-            store_glass_sort(mut s.glass, false)
+            let _ = store_glass_sort(mut s.glass, false)
         }
         let reuse_runs = !gltf && s.glass_valid && s.glass_prev_layout == s.layout_ver
             && s.glass_prev_ver == s.state_ver && !lost
