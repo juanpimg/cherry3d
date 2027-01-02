@@ -223,6 +223,7 @@ fn gi_emit_variants(mut si: [u32], du: [u32], mut db: [u8], mut out: [u32],
     let src = if linear { DU_MAT_LIN_VARIANT_BASE } else { DU_MAT_VARIANT_BASE }
     let pid_base = if linear { P_GI_LIN_BASE } else { P_GI_BASE }
     let inst_base = if linear { P_GLTF_INST_LINEAR } else { P_GLTF_INST }
+    let skin_base = if linear { P_GLTF_INST_SKIN_LINEAR } else { P_GLTF_INST_SKIN }
     let start = if si[I_GI_DB_USED].to_u64() < GI_DB_BASE { GI_DB_BASE }
         else { si[I_GI_DB_USED].to_u64() }
     let cursor = align4(start)
@@ -250,6 +251,16 @@ fn gi_emit_variants(mut si: [u32], du: [u32], mut db: [u8], mut out: [u32],
                     let word = I_GLTF_INST_READY + at / 32u64
                     let bit = 1u32 << (at % 32u64).to_u32()
                     si[word] = si[word] | bit
+                    // Skinned instances need their own GI program: the
+                    // INST_BONES vertex shader and the same GI fragment.
+                    let next_skin = emit_program_def(mut out, q, skin_base + vm.to_u32(),
+                        si[I_GLTF_INST_VS_BONES], si[I_GLTF_INST_VS_BONES + 1u64],
+                        cursor.to_u32(), n.to_u32())
+                    if next_skin > q { q = next_skin }
+                    let sat = (skin_base + vm.to_u32() - P_GLTF_INST_SKIN_NORMAL).to_u64()
+                    let sword = I_GLTF_SKIN_READY + sat / 32u64
+                    let sbit = 1u32 << (sat % 32u64).to_u32()
+                    si[sword] = si[sword] | sbit
                 }
                 cursor = align4(cursor + n)
             }
@@ -273,7 +284,7 @@ fn gi_bind_uniforms(sf: [f32], mut si: [u32], mut out: [u32], p: u64) -> u64 {
     si[I_GI_PROG] = si[I_GL_PROGRAM]
     let a = [sf[F_GI_STRENGTH] * 3.14159265f32, sf[F_GI_MIN_X], sf[F_GI_MIN_Y], sf[F_GI_MIN_Z]]
     let b = [sf[F_GI_MAX_X], sf[F_GI_MAX_Y], sf[F_GI_MAX_Z], si[I_GI_ROW_BASE].to_f32()]
-    if si[I_LIGHT_COUNT] != 0u32 {
+    if si[I_GL_PROGRAM] >= P_PBR_PUNCT_BASE {
         let q = emit_vec4(mut out, p, U_GI_LIT_A, a)
         return emit_vec4(mut out, q, U_GI_LIT_B, b)
     }
