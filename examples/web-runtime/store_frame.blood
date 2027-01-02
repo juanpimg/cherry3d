@@ -683,7 +683,7 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
             && s.glass_prev_ver == s.state_ver && !lost
         let new_sigs = Vec.new<u64>()
         at = store_interleave(s, mut plan, mut db, at, classic_depths, gltf, reuse_runs,
-            s.glass_run_sigs.view_of(), mut new_sigs)
+            !big_turn, s.glass_run_sigs.view_of(), mut new_sigs)
         if !gltf && big_turn {
             s.glass_valid = false
             s.glass_prev.clear()
@@ -776,7 +776,7 @@ fn store_tied_batch(geom: u32, first: u64, end: u64) -> StoreBatch {
 /// Merges the sorted store transparents with the classic ones (classic first
 /// on equal depth) and splits them into runs of equal geometry.
 fn store_interleave(s: MeshStore, mut plan: StorePlan, mut db: [u8], start: u64,
-                    classic_depths: [f32], gltf: bool, reuse_runs: bool,
+                    classic_depths: [f32], gltf: bool, reuse_runs: bool, want_sigs: bool,
                     prev_sigs: [u64], mut new_sigs: Vec<u64>) -> u64 {
     let at = start
     let k = 0u64
@@ -794,7 +794,7 @@ fn store_interleave(s: MeshStore, mut plan: StorePlan, mut db: [u8], start: u64,
         let sig = sig
         while k < n && s.glass[k].geom == geom
             && (c >= classic_depths.len() || classic_depths[c] < s.glass[k].depth) {
-            sig = store_mask_hash(sig, s.glass[k].slot)
+            if reuse_runs || want_sigs { sig = store_mask_hash(sig, s.glass[k].slot) }
             k += 1u64
         }
         let count = k - k0
@@ -809,7 +809,7 @@ fn store_interleave(s: MeshStore, mut plan: StorePlan, mut db: [u8], start: u64,
                 j += 1u64
             }
         }
-        new_sigs.push(sig)
+        if want_sigs { new_sigs.push(sig) }
         plan.glass.push(.Run { batch: StoreBatch {
             geom, off: first, count: count.to_u32(), fresh,
         } })
@@ -826,7 +826,7 @@ fn store_interleave(s: MeshStore, mut plan: StorePlan, mut db: [u8], start: u64,
         let j = k
         while j < n {
             if s.glass[j].geom == geom {
-                sig = store_mask_hash(sig, s.glass[j].slot)
+                if reuse_runs || want_sigs { sig = store_mask_hash(sig, s.glass[j].slot) }
                 count += 1u64
             }
             j += 1u64
@@ -845,7 +845,7 @@ fn store_interleave(s: MeshStore, mut plan: StorePlan, mut db: [u8], start: u64,
                     j2 += 1u64
                 }
             }
-            new_sigs.push(sig)
+            if want_sigs { new_sigs.push(sig) }
             plan.glass.push(.Run { batch: StoreBatch {
                 geom, off: first, count: count.to_u32(), fresh,
             } })
