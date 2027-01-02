@@ -510,6 +510,142 @@ fn bloom_bright(c: vec3f) -> vec3f {
     return vec4f(srgb(c), 1.0);
 }
 
+fn post_out(c: vec3f, em: vec2f) -> vec3f {
+    let c0 = c * em.x;
+    let tm = i32(em.y + 0.5);
+    var o = clamp(c0, vec3f(0.0), vec3f(1.0));
+    if tm == 1 { o = aces(c0); }
+    else if tm == 2 { o = agx(c0); }
+    return srgb(o);
+}
+
+@fragment fn fs_ssao_apply_out(v: V) -> @location(0) vec4f {
+    let o = gl_fc(v.pos);
+    let res = vec2f(textureDimensions(td));
+    let zc = ao_lin(load_depth(o));
+    let hi = vec2i(textureDimensions(t1)) - vec2i(1);
+    var sum = 0.0;
+    var wsum = 0.0;
+    for (var k = 0; k < 5; k++) {
+        var off = vec2i(0);
+        if k == 1 { off = vec2i(1, 0); }
+        else if k == 2 { off = vec2i(-1, 0); }
+        else if k == 3 { off = vec2i(0, 1); }
+        else if k == 4 { off = vec2i(0, -1); }
+        let q = clamp(o + off, vec2i(0), hi);
+        let quv = (vec2f(q) + 0.5) / res;
+        let dz = abs(zc - ao_lin(sample_depth(quv))) / max(u.pp.z, 0.01);
+        let wd = exp(-dz * dz * 3.0);
+        let w = select(1.0, 2.0, k == 0) * (0.35 + 0.65 * wd);
+        sum += load_gl(t1, q).r * w;
+        wsum += w;
+    }
+    let ao = select(0.0, sum / wsum, wsum > 0.0);
+    let c = load_gl(t0, o).rgb * ao;
+    return vec4f(post_out(c, u.m0[0].xy), 1.0);
+}
+
+@fragment fn fs_fxaa_out(v: V) -> @location(0) vec4f {
+    let fc = vec2f(gl_fc(v.pos)) + 0.5;
+    let uv = fc / vec2f(textureDimensions(t0));
+    let texSize = u.pp.xy;
+    let l = fxaa_neighborhood(uv);
+    if (l.contrast < max(CONTRAST_THRESHOLD, RELATIVE_THRESHOLD * l.highest)) {
+        return vec4f(post_out(sample_gl(t0, uv).rgb, u.m0[0].xy), 1.0);
+    }
+    let horizontal = abs(l.n + l.s - 2.0 * l.m) * 2.0
+        + abs(l.ne + l.se - 2.0 * l.e) + abs(l.nw + l.sw - 2.0 * l.w);
+    let vertical = abs(l.e + l.w - 2.0 * l.m) * 2.0
+        + abs(l.ne + l.nw - 2.0 * l.n) + abs(l.se + l.sw - 2.0 * l.s);
+    let isHorizontal = horizontal >= vertical;
+    let pL = select(l.e, l.n, isHorizontal);
+    let nL = select(l.w, l.s, isHorizontal);
+    let pGrad = abs(pL - l.m);
+    let nGrad = abs(nL - l.m);
+    var pixelStep = select(texSize.x, texSize.y, isHorizontal);
+    var oppositeLum: f32;
+    var gradient: f32;
+    if (pGrad < nGrad) {
+        pixelStep = -pixelStep;
+        oppositeLum = nL;
+        gradient = nGrad;
+    } else {
+        oppositeLum = pL;
+        gradient = pGrad;
+    }
+    var uvEdge = uv;
+    var edgeStep: vec2f;
+    if (isHorizontal) {
+        uvEdge.y += pixelStep * 0.5;
+        edgeStep = vec2f(texSize.x, 0.0);
+    } else {
+        uvEdge.x += pixelStep * 0.5;
+        edgeStep = vec2f(0.0, texSize.y);
+    }
+    let edgeLum = (l.m + oppositeLum) * 0.5;
+    let gradThresh = gradient * 0.25;
+    var puv = uvEdge + edgeStep * EDGE_STEPS[0];
+    var pDelta = fxaa_lum(puv) - edgeLum;
+    var pEnd = abs(pDelta) >= gradThresh;
+    for (var i = 1; i < 6 && !pEnd; i++) {
+        puv += edgeStep * EDGE_STEPS[i];
+        pDelta = fxaa_lum(puv) - edgeLum;
+        pEnd = abs(pDelta) >= gradThresh;
+    }
+    if (!pEnd) { puv += edgeStep * EDGE_GUESS; }
+    var nuv = uvEdge - edgeStep * EDGE_STEPS[0];
+    var nDelta = fxaa_lum(nuv) - edgeLum;
+    var nEnd = abs(nDelta) >= gradThresh;
+    for (var i = 1; i < 6 && !nEnd; i++) {
+        nuv -= edgeStep * EDGE_STEPS[i];
+        nDelta = fxaa_lum(nuv) - edgeLum;
+        nEnd = abs(nDelta) >= gradThresh;
+    }
+    if (!nEnd) { nuv -= edgeStep * EDGE_GUESS; }
+    var pDist: f32;
+    var nDist: f32;
+    if (isHorizontal) { pDist = puv.x - uv.x; nDist = uv.x - nuv.x; }
+    else { pDist = puv.y - uv.y; nDist = uv.y - nuv.y; }
+    var shortest: f32;
+    var deltaSign: bool;
+    if (pDist <= nDist) {
+        shortest = pDist;
+        deltaSign = pDelta >= 0.0;
+    } else {
+        shortest = nDist;
+        deltaSign = nDelta >= 0.0;
+    }
+    var edgeBlend = 0.0;
+    if (deltaSign != (l.m - edgeLum >= 0.0)) {
+        edgeBlend = 0.5 - shortest / (pDist + nDist);
+    }
+    let finalBlend = max(fxaa_pixel_blend(l), edgeBlend);
+    var fuv = uv;
+    if (isHorizontal) { fuv.y += pixelStep * finalBlend; }
+    else { fuv.x += pixelStep * finalBlend; }
+    return vec4f(post_out(sample_gl(t0, fuv).rgb, u.m0[0].xy), 1.0);
+}
+
+@fragment fn fs_bloom_comp_out(v: V) -> @location(0) vec4f {
+    let o = gl_fc(v.pos);
+    let ds = vec2f(textureDimensions(t0));
+    let up = sample_gl(t1, (vec2f(o) + 0.5) / ds).rgb;
+    let base = load_gl(t0, o).rgb;
+    return vec4f(post_out(base + up * u.pp.x * 1.8, u.m0[0].xy), 1.0);
+}
+
+@fragment fn fs_dof_comp_out(v: V) -> @location(0) vec4f {
+    let o = gl_fc(v.pos);
+    let fullRes = u.ap.yz;
+    let sharp = load_gl(t0, o).rgb;
+    let d = dof_lin(load_depth(o));
+    let coc = clamp(abs(d - u.pp.z) * u.pp.w, 0.0, u.ap.x);
+    let r = i32(coc);
+    let blurred = sample_gl(t1, (vec2f(o) + 1.0) / fullRes).rgb;
+    let c = select(sharp, blurred, r > 0);
+    return vec4f(post_out(c, u.m0[0].xy), 1.0);
+}
+
 // Resolves the 4x MSAA depth buffer into the single-sample depth texture of
 // T_SCENE: WebGPU resolves colour attachments but not depth. The average of the
 // four samples is deterministic and stays close to the GL blit.

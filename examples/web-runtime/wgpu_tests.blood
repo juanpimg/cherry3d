@@ -150,37 +150,37 @@ test "web_runtime: webgpu draws the whole post chain natively" {
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
     assert wg_count(out.view_of(), WG_POST_TARGET) == 15u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 13u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 12u32
     // SSAO adds its normal pre-pass target and two effect passes.
     si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_MSAA | POST_FLAG_BLOOM | POST_FLAG_SSAO
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
     assert wg_count(out.view_of(), WG_POST_TARGET) == 16u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 15u32
-    // FXAA adds one full-resolution pass.
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 14u32
+    // FXAA adds one full-resolution pass (fused with output).
     si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_FXAA
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 2u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 1u32
     // TAA adds two history targets and the reprojection pass.
     si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_FXAA | POST_FLAG_TAA
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
     assert wg_count(out.view_of(), WG_POST_TARGET) == 5u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 3u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 2u32
     // DOF adds its half-resolution target and two passes.
     si[I_POST_FLAGS] = POST_FLAG_HDR | POST_FLAG_DOF
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
     assert wg_count(out.view_of(), WG_POST_TARGET) == 4u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 3u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 2u32
     // The complete chain needs no GL commands and never declines for post.
     si[I_POST_FLAGS] = POST_FLAG_ALL | POST_FLAG_SSR
     assert WG_POST_SUPPORTED == POST_FLAG_ALL | POST_FLAG_SSR
     assert wgpu_unsupported(si.view_of()) == 0u32
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32
-    assert wg_count(out.view_of(), WG_POST_DRAW) == 19u32
+    assert wg_count(out.view_of(), WG_POST_DRAW) == 18u32
     assert wg_count(out.view_of(), WG_SSR_DRAW) == 1u32
     assert wg_count(out.view_of(), OP_GPU) == 0u32
     // No post flag or KHR_materials_* bit declines WebGPU any more.
