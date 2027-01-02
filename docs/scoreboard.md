@@ -1,6 +1,6 @@
 # Marcador reproducible: cherry3d vs three.js r188
 
-Generado por `node js/web/test/scoreboard.mjs`. 2027-01-02T10:38:16.851Z.
+Generado por `node js/web/test/scoreboard.mjs`. 2027-01-02T13:24:44.445Z.
 
 Entorno: Google Chrome 159.0.8154.112, 12th Gen Intel(R) Core(TM) i7-12700H, three.js r188, 1920×1080, 5 cargas, 240 frames/muestra, ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2, OpenGL ES 3.2), timer WebGL2 sí, WebGPU nvidia/lovelace, timestamp-query sí, memoria precisa sí, GC explícito sí.
 
@@ -10,9 +10,8 @@ Veredicto: `ratio = three / cherry` sobre la métrica primaria (menor es mejor),
 
 | id | cherry / three (ms) | ratio | causa probable | dónde arreglarlo |
 |---|---|---:|---|---|
-| post_ao@wgpu | 1.43 / 0.189 | 0.132 | SSAO/GTAO 8x6 taps full-res + apply 9 taps | `examples/web-runtime/post.blood` |
-| post_fxaa@wgpu | 0.110 / 0.087 | 0.791 | FXAA 3.11: 9 taps + búsqueda de borde + subpíxel | `examples/web-runtime/post.blood` |
-| post_hdr_neutral@wgpu | 0.082 / 0.075 | 0.915 | cadena HDR base (target HalfFloat + output) | `examples/web-runtime/post.blood` |
+| post_ao@wgpu | 0.823 / 0.222 | 0.270 | SSAO/GTAO 8x6 taps full-res + apply 9 taps | `examples/web-runtime/post.blood` |
+| post_hdr_neutral@wgpu | 0.082 / 0.076 | 0.927 | cadena HDR base (target HalfFloat + output) | `examples/web-runtime/post.blood` |
 
 ## No soportado por motor
 
@@ -30,25 +29,24 @@ Ninguna.
 
 | id | error c/t | ms incremental c/t | motivo |
 |---|---|---|---|
-| post_bloom@wgpu | 3.16/2.22 | 0.136/0.297 | más rápido con error peor |
-| post_ao@gl2 | 0.112/0.161 | 0.460/0.366 | más rápido con error peor |
+| post_bloom@wgpu | 3.06/2.22 | 0.087/0.533 | más rápido con error peor |
 
 ## Post por efecto (misma escena 1920×1080, mismo estado inicial)
 
 | id | error (menor mejor) | error cherry / three | incremental c/t ms | fotograma completo c/t ms | base c/t ms | draws c/t | veredicto |
 |---|---|---|---:|---:|---:|---|---|
-| post_hdr_neutral@gl2 | paridad exacta MAE<=2 | 0.433 (MAE entre motores) | 0.074 / 0.100 | 0.074 / 0.100 | — / — | 2 / 3 | empata |
-| post_hdr_neutral@wgpu | paridad exacta MAE<=2 | 0.433 (MAE entre motores) | 0.082 / 0.075 | 0.082 / 0.075 | — / — | 3 / 2 | pierde |
-| post_fxaa@gl2 | paridad exacta MAE<=2 | 0.424 (MAE entre motores) | 0.113 / 0.105 | 0.176 / 0.189 | 0.065 / 0.086 | 3 / 4 | empata |
-| post_fxaa@wgpu | paridad exacta MAE<=2 | 0.424 (MAE entre motores) | 0.110 / 0.087 | 0.192 / 0.162 | 0.082 / 0.075 | 4 / 2 | pierde |
-| post_bloom@gl2 | MAE del halo vs gaussiana ajustada (1/4 res) | 3.16 / 4.96 | 0.169 / 0.210 | 0.245 / 0.302 | 0.076 / 0.092 | 14 / 16 | gana |
-| post_bloom@wgpu | MAE del halo vs gaussiana ajustada (1/4 res) | 3.16 / 2.22 | 0.136 / 0.297 | 0.218 / 0.373 | 0.082 / 0.076 | 36 / 46 | no comparable |
-| post_dof@gl2 | MAE vs disco radio 8 sobre base común (píxeles afectados) | 14 / 15 | 0.163 / 0.454 | 0.238 / 0.547 | 0.077 / 0.091 | 4 / 6 | gana |
-| post_dof@wgpu | MAE vs disco radio 8 sobre base común (píxeles afectados) | 14 / 21 | 0.139 / 0.642 | 0.215 / 0.715 | 0.082 / 0.072 | 16 / 37 | gana |
-| post_ao@gl2 | affected_mae AO vs trazado 128 rayos | 0.112 / 0.161 | 0.460 / 0.366 | 0.525 / 0.450 | 0.065 / 0.086 | 5 / 8 | no comparable |
-| post_ao@wgpu | affected_mae AO vs trazado 128 rayos | 0.297 / 0.089 | 1.43 / 0.189 | 1.51 / 0.258 | 0.082 / 0.069 | 18 / 16 | pierde |
-| post_taa_static@gl2 | edge_rmse vs SSAA 8x8 propia (común como detalle) | 4.40 / 4.67 | 0.096 / 0.220 | 0.154 / 0.303 | 0.066 / 0.088 | 3 / 5 | gana |
-| post_taa_static@wgpu | edge_rmse vs SSAA 8x8 propia (común como detalle) | 4.41 / 5.43 | 0.100 / 0.256 | 0.183 / 0.331 | 0.082 / 0.075 | 134 / 136 | gana |
+| post_hdr_neutral@gl2 | paridad exacta MAE<=2 | 0.433 (MAE entre motores) | 0.084 / 0.157 | 0.084 / 0.157 | — / — | 2 / 3 | empata |
+| post_hdr_neutral@wgpu | paridad exacta MAE<=2 | 0.433 (MAE entre motores) | 0.082 / 0.076 | 0.082 / 0.076 | — / — | 3 / 2 | pierde |
+| post_fxaa@gl2 | paridad exacta MAE<=2 | 0.424 (MAE entre motores) | 0.027 / 0.083 | 0.155 / 0.204 | 0.148 / 0.121 | 2 / 4 | empata |
+| post_fxaa@wgpu | paridad exacta MAE<=2 | 0.424 (MAE entre motores) | 0.081 / 0.166 | 0.163 / 0.262 | 0.082 / 0.139 | 3 / 2 | empata |
+| post_bloom@gl2 | MAE del halo vs gaussiana ajustada (1/4 res) | 3.15 / 4.96 | 0.195 / 0.431 | 0.321 / 0.534 | 0.103 / 0.128 | 13 / 16 | gana |
+| post_bloom@wgpu | MAE del halo vs gaussiana ajustada (1/4 res) | 3.06 / 2.22 | 0.087 / 0.533 | 0.292 / 0.696 | 0.082 / 0.163 | 14 / 14 | no comparable |
+| post_dof@gl2 | MAE vs disco radio 8 sobre base común (píxeles afectados) | 15 / 15 | 0.083 / 0.399 | 0.146 / 0.483 | 0.066 / 0.084 | 3 / 6 | gana |
+| post_dof@wgpu | MAE vs disco radio 8 sobre base común (píxeles afectados) | 14 / 21 | 0.088 / 0.622 | 0.170 / 0.697 | 0.082 / 0.075 | 4 / 11 | gana |
+| post_ao@gl2 | affected_mae AO vs trazado 128 rayos | 0.110 / 0.167 | 0.153 / 0.288 | 0.359 / 0.462 | 0.196 / 0.160 | 4 / 8 | gana |
+| post_ao@wgpu | affected_mae AO vs trazado 128 rayos | 0.149 / 0.089 | 0.823 / 0.222 | 0.904 / 0.440 | 0.082 / 0.069 | 5 / 4 | pierde |
+| post_taa_static@gl2 | edge_rmse vs SSAA 8x8 propia (común como detalle) | 4.40 / 4.67 | 0.083 / 0.219 | 0.150 / 0.301 | 0.063 / 0.082 | 3 / 5 | gana |
+| post_taa_static@wgpu | edge_rmse vs SSAA 8x8 propia (común como detalle) | 4.41 / 5.43 | 0.100 / 0.254 | 0.183 / 0.329 | 0.082 / 0.075 | 4 / 4 | gana |
 
 ## Todas las métricas
 
@@ -108,18 +106,18 @@ Ninguna.
 | pbr_accuracy@wgpu | 0.056 [0.056–0.056] ms | 0.073 [0.073–0.073] ms | 1.30 | gana | default | 0.014/0.048 | 0.056/0.073 | 0.100/0.200 | 0.000/0.000 | -17219/3926 | 0.4321 |
 | first_frame@gl2 | 328 [321–465] ms | 434 [331–534] ms | 1.32 | empata | — | —/— | —/— | —/— | —/— | —/— | — |
 | first_frame@wgpu | 467 [452–480] ms | 455 [451–483] ms | 0.973 | empata | — | —/— | —/— | —/— | —/— | —/— | — |
-| post_hdr_neutral@gl2 | 0.074 [0.066–0.106] ms | 0.100 [0.091–0.106] ms | 1.35 | empata | default | 0.019/0.048 | 0.074/0.100 | —/— | —/— | —/— | 0.4332 |
-| post_hdr_neutral@wgpu | 0.082 [0.082–0.082] ms | 0.075 [0.075–0.075] ms | 0.915 | pierde | default | 0.043/0.127 | 0.082/0.075 | —/— | —/— | —/— | 0.433 |
-| post_fxaa@gl2 | 0.113 [0.112–0.122] ms | 0.105 [0.101–0.123] ms | 0.929 | empata | default | 0.021/0.049 | 0.176/0.189 | —/— | —/— | —/— | 0.4244 |
-| post_fxaa@wgpu | 0.110 [0.109–0.110] ms | 0.087 [0.087–0.087] ms | 0.791 | pierde | default | 0.059/0.113 | 0.192/0.162 | —/— | —/— | —/— | 0.4241 |
-| post_bloom@gl2 | 0.169 [0.168–0.186] ms | 0.210 [0.196–0.216] ms | 1.24 | gana | default | 0.028/0.139 | 0.245/0.302 | —/— | —/— | —/— | null |
-| post_bloom@wgpu | 0.136 [0.136–0.159] ms | 0.297 [0.122–0.299] ms | 2.18 | no comparable | default | 0.142/0.622 | 0.218/0.373 | —/— | —/— | —/— | null |
-| post_dof@gl2 | 0.163 [0.160–0.169] ms | 0.454 [0.454–0.456] ms | 2.79 | gana | default | 0.025/0.072 | 0.238/0.547 | —/— | —/— | —/— | null |
-| post_dof@wgpu | 0.139 [0.137–0.150] ms | 0.642 [0.642–0.644] ms | 4.62 | gana | default | 0.074/0.494 | 0.215/0.715 | —/— | —/— | —/— | null |
-| post_ao@gl2 | 0.460 [0.459–0.463] ms | 0.366 [0.363–0.367] ms | 0.796 | no comparable | default | 0.028/0.111 | 0.525/0.450 | —/— | —/— | —/— | null |
-| post_ao@wgpu | 1.43 [1.22–1.46] ms | 0.189 [0.188–0.199] ms | 0.132 | pierde | default | 0.083/0.190 | 1.51/0.258 | —/— | —/— | —/— | null |
-| post_taa_static@gl2 | 0.096 [0.088–0.104] ms | 0.220 [0.215–0.245] ms | 2.29 | gana | default | 0.022/0.110 | 0.154/0.303 | —/— | —/— | —/— | null |
-| post_taa_static@wgpu | 0.100 [0.097–0.101] ms | 0.256 [0.254–0.262] ms | 2.56 | gana | default | 0.058/0.294 | 0.183/0.331 | —/— | —/— | —/— | null |
+| post_hdr_neutral@gl2 | 0.084 [0.065–0.154] ms | 0.157 [0.118–0.168] ms | 1.87 | empata | default | 0.032/0.053 | 0.084/0.157 | —/— | —/— | —/— | 0.4332 |
+| post_hdr_neutral@wgpu | 0.082 [0.082–0.082] ms | 0.076 [0.076–0.076] ms | 0.927 | pierde | default | 0.052/0.156 | 0.082/0.076 | —/— | —/— | —/— | 0.433 |
+| post_fxaa@gl2 | 0.027 [-0.013–0.083] ms | 0.083 [0.060–0.092] ms | 3.07 | empata | default | 0.022/0.061 | 0.155/0.204 | —/— | —/— | —/— | 0.4244 |
+| post_fxaa@wgpu | 0.081 [0.080–0.090] ms | 0.166 [0.086–0.186] ms | 2.05 | empata | default | 0.089/0.190 | 0.163/0.262 | —/— | —/— | —/— | 0.4241 |
+| post_bloom@gl2 | 0.195 [0.146–0.228] ms | 0.431 [0.285–0.507] ms | 2.21 | gana | default | 0.058/0.292 | 0.321/0.534 | —/— | —/— | —/— | null |
+| post_bloom@wgpu | 0.087 [0.067–0.157] ms | 0.533 [0.342–0.546] ms | 6.13 | no comparable | default | 0.241/1.09 | 0.292/0.696 | —/— | —/— | —/— | null |
+| post_dof@gl2 | 0.083 [0.080–0.085] ms | 0.399 [0.398–0.401] ms | 4.81 | gana | default | 0.022/0.082 | 0.146/0.483 | —/— | —/— | —/— | null |
+| post_dof@wgpu | 0.088 [0.088–0.103] ms | 0.622 [0.603–0.622] ms | 7.07 | gana | default | 0.056/0.493 | 0.170/0.697 | —/— | —/— | —/— | null |
+| post_ao@gl2 | 0.153 [0.132–0.234] ms | 0.288 [0.262–0.363] ms | 1.88 | gana | default | 0.068/0.200 | 0.359/0.462 | —/— | —/— | —/— | null |
+| post_ao@wgpu | 0.823 [0.822–0.831] ms | 0.222 [0.188–0.592] ms | 0.270 | pierde | default | 0.140/0.492 | 0.904/0.440 | —/— | —/— | —/— | null |
+| post_taa_static@gl2 | 0.083 [0.073–0.088] ms | 0.219 [0.218–0.220] ms | 2.64 | gana | default | 0.020/0.108 | 0.150/0.301 | —/— | —/— | —/— | null |
+| post_taa_static@wgpu | 0.100 [0.089–0.101] ms | 0.254 [0.254–0.261] ms | 2.54 | gana | default | 0.053/0.240 | 0.183/0.329 | —/— | —/— | —/— | null |
 
 ## Crear/destruir motor completo (sin fugas)
 

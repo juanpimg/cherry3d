@@ -15,7 +15,7 @@
 
 Contexto local: [examples/web-runtime/AGENTS.md](../../examples/web-runtime/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 664 items en 35 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 672 items en 35 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `examples/web-runtime/abi.blood`
 
@@ -1698,6 +1698,10 @@ Post program: bloom bright extraction + first downsample.
 
 Post program: bloom composite.
 
+### `pub const P_BLOOM_COMP_OUT: u32`
+
+Post program: fused bloom composite + output tone map.
+
 ### `pub const P_BLOOM_DOWN: u32`
 
 Post program: bloom 2x2 downsample.
@@ -1718,9 +1722,17 @@ Post program: depth of field.
 
 Post program: DOF full-resolution CoC composite.
 
+### `pub const P_DOF_COMP_OUT: u32`
+
+Post program: fused DOF CoC composite + output tone map.
+
 ### `pub const P_FXAA: u32`
 
 Post program: FXAA.
+
+### `pub const P_FXAA_OUT: u32`
+
+Post program: fused FXAA + output tone map.
 
 ### `pub const P_NORMAL: u32`
 
@@ -1746,6 +1758,10 @@ Post program: SSAO.
 
 Post program: SSAO blur and colour multiply.
 
+### `pub const P_SSAO_APPLY_OUT: u32`
+
+Post program: fused SSAO apply + output tone map.
+
 ### `pub const P_TAA: u32`
 
 Post program: TAA.
@@ -1757,6 +1773,10 @@ Shader slot: bloom bright extraction fragment shader.
 ### `pub const SH_BLOOM_COMP: u64`
 
 Shader slot: bloom composite fragment shader.
+
+### `pub const SH_BLOOM_COMP_OUT: u64`
+
+Shader slot: fused bloom composite + output fragment shader.
 
 ### `pub const SH_BLOOM_DOWN: u64`
 
@@ -1778,9 +1798,17 @@ Shader slot: depth-of-field fragment shader.
 
 Shader slot: DOF CoC composite fragment shader.
 
+### `pub const SH_DOF_COMP_OUT: u64`
+
+Shader slot: fused DOF composite + output fragment shader.
+
 ### `pub const SH_FXAA: u64`
 
 Shader slot: FXAA fragment shader.
+
+### `pub const SH_FXAA_OUT: u64`
+
+Shader slot: fused FXAA + output fragment shader.
 
 ### `pub const SH_NORMAL_FS: u64`
 
@@ -1809,6 +1837,10 @@ Shader slot: SSAO fragment shader.
 ### `pub const SH_SSAO_APPLY: u64`
 
 Shader slot: SSAO blur/apply fragment shader.
+
+### `pub const SH_SSAO_APPLY_OUT: u64`
+
+Shader slot: fused SSAO apply + output fragment shader.
 
 ### `pub const SH_TAA: u64`
 
