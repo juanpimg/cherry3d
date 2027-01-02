@@ -323,9 +323,11 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
             envPending = (async () => {
                 try {
                     const ww = words();
+                    const eqRel = ww[si + 8225], eqW0 = ww[si + 8226], eqH0 = ww[si + 8227];
+                    const shRel = ww[si + 8228], shLen0 = ww[si + 8229];
                     const mod = ibl || await (pre.ibl || import(new URL("ibl.js", wasmUrl).href));
-                    const res = await mod.iblGPU(k, (a[12] >>> 0) + ww[si + 8225], ww[si + 8226],
-                        ww[si + 8227], (a[12] >>> 0) + ww[si + 8228], ww[si + 8229]);
+                    const res = await mod.iblGPU(k, (a[12] >>> 0) + eqRel, eqW0, eqH0,
+                        (a[12] >>> 0) + shRel, shLen0);
                     if (!res) throw 0;
                     const s2 = words();
                     s2[si + 8211] = cubeOff; s2[si + 8212] = 128; s2[si + 8213] = 6;
@@ -335,6 +337,30 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
                         if (k.setEnv) k.setEnv(res.gpu.cube, res.gpu.lut);
                         else if (k.ibl) k.ibl(res.gpu.cube, res.gpu.lut);
                         s2[si + 8216] = 1; s2[si + 8217] = 1;
+                        k.rebuildEnv = async () => {
+                            const eo = (a[12] >>> 0) + eqRel, so = (a[12] >>> 0) + shRel;
+                            if (k.gl) {
+                                const r = await mod.iblCpu(k, eo, eqW0, eqH0, so, shLen0);
+                                if (!r || !r.mips || !r.lut) return;
+                                const s3 = words();
+                                s3[si + 8211] = cubeOff; s3[si + 8212] = 128; s3[si + 8213] = 6;
+                                s3[si + 8214] = lutOff; s3[si + 8215] = 16;
+                                s3[si + 8210] = 1; s3[si + 8216] = 0; s3[si + 8217] = 0;
+                                const out = bytes(), base = a[12] >>> 0;
+                                let cursor = cubeOff;
+                                for (const m of r.mips) {
+                                    out.set(new Uint8Array(m.buffer, m.byteOffset, m.byteLength), base + cursor);
+                                    cursor += m.length * 4;
+                                }
+                                out.set(new Uint8Array(r.lut.buffer, r.lut.byteOffset, r.lut.byteLength), base + lutOff);
+                                return;
+                            }
+                            const r = await mod.iblGPU(k, eo, eqW0, eqH0, so, shLen0);
+                            if (!r || !r.gpu) return;
+                            if (k.setEnv) k.setEnv(r.gpu.cube, r.gpu.lut);
+                            const s3 = words();
+                            s3[si + 8216] = 1; s3[si + 8217] = 1;
+                        };
                         return true;
                     }
                     if (!res.mips || !res.lut) throw 0;

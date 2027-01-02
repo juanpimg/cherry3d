@@ -367,6 +367,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     gpu.release(gpu.cube); gpu.release(gpu.lut);
     gpu.cube = cube; gpu.lut = lut;
     gpu.owned.add(cube); gpu.owned.add(lut);
+    core.envGpu = { cube, lut };
     gpu.groups = {};
   };
   const env = new Proxy({}, { get: (_, name) => name === 'sdk_codec' ? (...a) => core.c(...a) : () => {} });
@@ -844,12 +845,18 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
         growRecords(b * RECORD_BYTES);
         if (b) device.queue.writeBuffer(gpu.records, 0, memory, 4 * (base + a), b * RECORD_BYTES);
       } else if (op === WG_ENV_CUBE) {
-        gpu.release(gpu.cube);
-        gpu.cube = floatTexture(a, b, c, 6);
+        const e = core.envGpu && core.envGpu.cube;
+        if (e) {
+          core.envGpu.cube = null;
+          if (gpu.cube !== e) { gpu.release(gpu.cube); gpu.cube = e; gpu.owned.add(e); }
+        } else { gpu.release(gpu.cube); gpu.cube = floatTexture(a, b, c, 6); }
         gpu.groups = {};
       } else if (op === WG_ENV_LUT) {
-        gpu.release(gpu.lut);
-        gpu.lut = floatTexture(a, b, 1, 1);
+        const e = core.envGpu && core.envGpu.lut;
+        if (e) {
+          core.envGpu.lut = null;
+          if (gpu.lut !== e) { gpu.release(gpu.lut); gpu.lut = e; gpu.owned.add(e); }
+        } else { gpu.release(gpu.lut); gpu.lut = floatTexture(a, b, 1, 1); }
         gpu.groups = {};
       } else if (op === WG_MATERIALS) {
         gpu.release(gpu.materials);
@@ -1272,11 +1279,13 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     currentShared = nextShared;
     for (const object of gpu.owned) { try { object.destroy(); } catch (_) {} }
     gpu.owned.clear();
+    core.envGpu = null;
     gpu = makeGpu(nextShared);
     core.device = gpu.device;
     unsubscribe = subscribe(nextShared, onLost);
     configure();
     event(7, cssW(), cssH(), toBits(canvas.width), toBits(canvas.height));
+    if (core.rebuildEnv) { try { await core.rebuildEnv(); } catch (_) {} }
     lost = false;
   };
   unsubscribe = subscribe(currentShared, onLost);

@@ -452,6 +452,13 @@ const glContext = () => {
   return GL_CTX;
 };
 
+/** CPU-reference layout from the WebGL2 GPU path; used to rebuild `db` after a
+ *  context restore when the direct-texture path has no copy in wasm memory. */
+export async function iblCpu(k, eqOff, eqW, eqH, shOff, shLen) {
+  if (!k.gl) return null;
+  return await glIbl(k.gl, k, eqOff, eqW, eqH, shOff, shLen);
+}
+
 /** Runs the GPU environment pipeline (WebGPU when the bridge exposes its
  *  device, otherwise a WebGL2 context) and returns `{ mips, lut }` in the CPU
  *  reference layout, or null to fall back to the deterministic CPU path. */
