@@ -38,7 +38,8 @@ fn wg_screen(si: [u32]) -> Vec<f32> {
 /// Uploads the light/tile texture and the shadow matrices/parameters.
 fn wg_lights_upload(mut out: [u32], p: u64, si: [u32]) -> u64 {
     let rows = LIGHT_ROWS.to_u32() + si[I_LIGHT_TILE_ROWS]
-    let q = emit_cmd(mut out, p, WG_LIGHTS, DF_LIGHT_TEX.to_u32(), rows, 0u32, 0u32)
+    let q = if si[I_LIGHT_WG_DIRTY] == 0u32 && si[I_LIGHT_CACHE_OK] == 1u32 { p }
+        else { emit_cmd(mut out, p, WG_LIGHTS, DF_LIGHT_TEX.to_u32(), rows, 0u32, 0u32) }
     emit_cmd(mut out, q, WG_LIGHT_SHADOWS, DF_SHADOW_VP.to_u32(), DF_SHADOW_PAR.to_u32(),
         0u32, 0u32)
 }

@@ -173,6 +173,9 @@ const WG_STORE_READY: u32 = 0x80000000u32
 pub fn wgpu_select(mut si: [u32], backend: u32) -> u32 {
     // Neither backend has the store buffers of the other.
     si[I_STORE_PROG_READY] = 0u32
+    si[I_LIGHT_CACHE_OK] = 0u32
+    si[I_LIGHT_TEX_DIRTY] = 1u32
+    si[I_LIGHT_WG_DIRTY] = 1u32
     si[I_BACKEND] = if backend == BACKEND_WEBGPU { BACKEND_WEBGPU } else { BACKEND_WEBGL2 }
     si[I_BACKEND]
 }
@@ -222,6 +225,8 @@ pub fn wgpu_invalidate(mut si: [u32]) {
     si[I_WGPU_GPU_SETUP_SIG] = 0u32
     si[I_GLTF_SHADOW_SIG + 2u64] = 0u32
     si[I_SHADOW_SIG + 2u64] = 0u32
+    si[I_LIGHT_CACHE_OK] = 0u32
+    si[I_LIGHT_WG_DIRTY] = 1u32
 }
 
 /// One instanced draw of classic (`layout` 0) or store (`layout` 1) records.

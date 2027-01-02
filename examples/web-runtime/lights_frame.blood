@@ -15,7 +15,6 @@ fn lights_prepare(mut df: [f32], mut si: [u32], view: math.Mat4,
                       width: u32, height: u32, fov: f32, aspect: f32,
                       near: f32, far: f32) -> u32 {
     if si[I_LIGHT_COUNT] == 0u32 { return 0u32 }
-    let rows = light_build_texture(mut df, si, view, width, height, fov, aspect, near, far)
     let px = light_tile_px(width, height)
     si[I_LIGHT_TILE_PX] = px
     si[I_LIGHT_TILE_X] = (width + px - 1u32) / px
@@ -24,6 +23,23 @@ fn lights_prepare(mut df: [f32], mut si: [u32], view: math.Mat4,
     si[I_LIGHT_PROG] = u32.MAX
     si[I_LIGHT_SHADOW_PROG] = u32.MAX
     si[I_GL_PROGRAM] = u32.MAX
+    let sig = light_sig(df, si, view, width, height, fov, aspect, near, far)
+    let lo = sig.to_u32()
+    let hi = (sig >> 32u64).to_u32()
+    if si[I_LIGHT_CACHE_OK] == 1u32 && si[I_LIGHT_CACHE_LO] == lo
+        && si[I_LIGHT_CACHE_HI] == hi {
+        si[I_LIGHT_TEX_DIRTY] = 0u32
+        si[I_LIGHT_WG_DIRTY] = 0u32
+        let rows = LIGHT_ROWS.to_u32() + si[I_LIGHT_TILE_ROWS]
+        si[I_LIGHT_TILED] = if rows > LIGHT_ROWS.to_u32() { 1u32 } else { 0u32 }
+        return rows
+    }
+    let rows = light_build_texture(mut df, si, view, width, height, fov, aspect, near, far)
+    si[I_LIGHT_CACHE_LO] = lo
+    si[I_LIGHT_CACHE_HI] = hi
+    si[I_LIGHT_CACHE_OK] = 1u32
+    si[I_LIGHT_TEX_DIRTY] = 1u32
+    si[I_LIGHT_WG_DIRTY] = 1u32
     si[I_LIGHT_TILE_ROWS] = rows - LIGHT_ROWS.to_u32()
     si[I_LIGHT_TILED] = if rows > LIGHT_ROWS.to_u32() { 1u32 } else { 0u32 }
     rows
@@ -32,6 +48,7 @@ fn lights_prepare(mut df: [f32], mut si: [u32], view: math.Mat4,
 /// Uploads the prepared light/tile texture into GPU texture unit 9.
 fn lights_emit_frame(si: [u32], mut out: [u32], p: u64) -> u64 {
     if si[I_LIGHT_COUNT] == 0u32 || si[I_GI_ENABLED] != 0u32 { return p }
+    if si[I_LIGHT_TEX_DIRTY] == 0u32 && si[I_LIGHT_CACHE_OK] == 1u32 { return p }
     // Sub-op 8 of OP_GPU uploads the RGBA32F light/tile texture to unit 10.
     emit_cmd(mut out, p, OP_GPU, 8u32, DF_LIGHT_TEX.to_u32(), LIGHT_TEX_W,
         LIGHT_ROWS.to_u32() + si[I_LIGHT_TILE_ROWS])

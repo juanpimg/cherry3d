@@ -517,3 +517,54 @@ test "web_runtime: GI combines with punctual lights in one PBR variant" {
     assert out.contains("c3d_probe_irradiance(v_world_pos, geometryNormal)")
     assert out.contains("irradiance = giIrr")
 }
+
+test "web_runtime: light texture is cached while camera and lights are unchanged" {
+    let sf = Vec.filled<f32>(SF_LEN, 0.0f32)
+    let si = Vec.filled<u32>(SI_LEN, 0u32)
+    let df = Vec.filled<f32>(DF_LEN, 0.0f32)
+    let out = Vec.filled<u32>(CMD_LEN, 0u32)
+    state_init(mut sf, mut si, 256u32, 256u32)
+    light_state_init(mut si)
+    sf[F_CAM_DIST] = 3.0f32
+    sf[F_FOV] = 0.9f32
+    sf[F_ASPECT] = 1.0f32
+    sf[F_NEAR] = 0.1f32
+    sf[F_FAR] = 100.0f32
+    light_set(mut df, mut si, [0.0f32, 0.0f32, 2.0f32], [0.0f32, 0.0f32, 1.0f32],
+        [1.0f32, 1.0f32, 1.0f32], 6.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let pose = cherry3d.controls.Orbit.pose(orbit_from_state(sf))
+    let view = math.Mat4.look_at_rh(pose.position, pose.target,
+        math.Vec3.new(0.0f32, 1.0f32, 0.0f32))
+    let _ = lights_prepare(mut df, mut si, view, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 1u32
+    let p = lights_emit_frame(si, mut out, CMD_FIRST)
+    assert p > CMD_FIRST
+    // Same camera and lights: no rebuild and no texture upload.
+    df[DF_LIGHT_TEX] = 99.0f32
+    let rows = lights_prepare(mut df, mut si, view, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert rows == 5u32
+    assert si[I_LIGHT_TEX_DIRTY] == 0u32
+    assert df[DF_LIGHT_TEX] == 99.0f32
+    assert lights_emit_frame(si, mut out, CMD_FIRST) == CMD_FIRST
+    // A camera change rebuilds and uploads.
+    let view2 = math.Mat4.look_at_rh(math.Vec3.new(1.0f32, 0.0f32, 3.0f32),
+        math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.new(0.0f32, 1.0f32, 0.0f32))
+    let _ = lights_prepare(mut df, mut si, view2, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 1u32
+    assert lights_emit_frame(si, mut out, CMD_FIRST) > CMD_FIRST
+    // A light change rebuilds and uploads.
+    let _ = lights_prepare(mut df, mut si, view2, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 0u32
+    df[DF_LIGHT_STATE + 3u64] = 8.0f32
+    let _ = lights_prepare(mut df, mut si, view2, 256u32, 256u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 1u32
+    // A resize rebuilds and uploads.
+    let _ = lights_prepare(mut df, mut si, view2, 512u32, 512u32,
+        sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    assert si[I_LIGHT_TEX_DIRTY] == 1u32
+}

@@ -88,6 +88,16 @@ const I_PUNCT_BUILT: u64 = 9020u64
 /// Integer state base of the 3-word cache of the glTF shadow atlas: a 64-bit
 /// signature of the pass inputs and a valid flag.
 const I_SHADOW_SIG: u64 = 9028u64
+/// Low half of the cached light texture signature.
+const I_LIGHT_CACHE_LO: u64 = 9030u64
+/// High half of the cached light texture signature.
+const I_LIGHT_CACHE_HI: u64 = 9031u64
+/// 1 when the cached light texture is valid.
+const I_LIGHT_CACHE_OK: u64 = 9032u64
+/// 1 when the GL light texture has to be uploaded this frame.
+const I_LIGHT_TEX_DIRTY: u64 = 9033u64
+/// 1 when the WebGPU light buffer has to be uploaded this frame.
+const I_LIGHT_WG_DIRTY: u64 = 9034u64
 
 /// Program id of a lit PBR variant: feature mask, HDR flag and material.
 fn lit_program(mask: u32, post_on: bool, mat: u32) -> u32 {
@@ -164,6 +174,9 @@ fn light_state_init(mut si: [u32]) {
     si[I_LIGHT_FLAGS] = 0u32
     si[I_LIGHT_PROG] = u32.MAX
     si[I_LIGHT_SHADOW_PROG] = u32.MAX
+    si[I_LIGHT_CACHE_OK] = 0u32
+    si[I_LIGHT_TEX_DIRTY] = 1u32
+    si[I_LIGHT_WG_DIRTY] = 1u32
     lit_variants_reset(mut si)
 }
 
@@ -218,18 +231,37 @@ fn clamp_u32(v: u32, lo: u32, hi: u32) -> u32 {
     if v < lo { lo } else if v > hi { hi } else { v }
 }
 
+/// Camera constants shared by every light of the frame.
+@derive(Copy)
+struct LightTileCam {
+    tx: u32
+    ty: u32
+    tile_px: u32
+    width: u32
+    height: u32
+    fov: f32
+    near: f32
+    far: f32
+    tan_half: f32
+    half_x: f32
+    tan_x: f32
+}
+
 /// Inclusive tile rectangle `(x0, x1, y0, y1)` reached by light `li`.
-fn light_tile_rect(df: [f32], li: u32, view: math.Mat4, width: u32, height: u32,
-                   tile_px: u32, fov: f32, aspect: f32, near: f32,
-                   far: f32) -> (u32, u32, u32, u32) {
-    let tx = light_tiles_x(width, tile_px)
-    let ty = light_tiles_y(height, tile_px)
-    let tan_half = std.f32.tan(fov * 0.5f32)
-    let half_x = std.f32.atan(tan_half * aspect)
-    let tan_x = std.f32.tan(half_x)
+fn light_tile_rect(df: [f32], li: u32, view: math.Mat4,
+                   cam: LightTileCam) -> (u32, u32, u32, u32) {
+    let tx = cam.tx
+    let ty = cam.ty
+    let width = cam.width
+    let height = cam.height
+    let tile_px = cam.tile_px
+    let tan_half = cam.tan_half
+    let half_x = cam.half_x
+    let tan_x = cam.tan_x
+    let fov = cam.fov
     let s = DF_LIGHT_STATE + li.to_u64() * LIGHT_STRIDE
     let range = df[s + 3u64]
-    let radius = if range > 0.0f32 { range } else { far * 2.0f32 }
+    let radius = if range > 0.0f32 { range } else { cam.far * 2.0f32 }
     let c = math.Mat4.transform_point3(view,
         math.Vec3.new(df[s], df[s + 1u64], df[s + 2u64]))
     let z = -c.z
@@ -237,7 +269,7 @@ fn light_tile_rect(df: [f32], li: u32, view: math.Mat4, width: u32, height: u32,
     let x1: u32 = 0u32
     let y0: u32 = 0u32
     let y1: u32 = 0u32
-    if z - radius <= near || z <= radius || z - radius > far {
+    if z - radius <= cam.near || z <= radius || z - radius > cam.far {
         x0 = 0u32; x1 = tx - 1u32; y0 = 0u32; y1 = ty - 1u32
     } else {
         // Tangent planes of the light sphere through the camera: each
@@ -270,6 +302,42 @@ fn light_tile_rect(df: [f32], li: u32, view: math.Mat4, width: u32, height: u32,
         y1 = clamp_u32(py1 / tile_px, 0u32, ty - 1u32)
     }
     (x0, x1, y0, y1)
+}
+
+fn light_sig_hash(h: u64, word: u32) -> u64 {
+    std.u64.mul_wide(h ^ word.to_u64(), 0x100000001b3u64).lo
+}
+
+/// Signature of everything the light/tile texture depends on.
+fn light_sig(df: [f32], si: [u32], view: math.Mat4, width: u32, height: u32,
+             fov: f32, aspect: f32, near: f32, far: f32) -> u64 {
+    let count = clamp_u32(si[I_LIGHT_COUNT], 0u32, MAX_LIGHTS)
+    let h = light_sig_hash(0xcbf29ce484222325u64, count)
+    let h = light_sig_hash(h, width)
+    let h = light_sig_hash(h, height)
+    let h = light_sig_hash(h, std.f32.to_bits(fov))
+    let h = light_sig_hash(h, std.f32.to_bits(aspect))
+    let h = light_sig_hash(h, std.f32.to_bits(near))
+    let h = light_sig_hash(h, std.f32.to_bits(far))
+    let h = light_sig_hash(h, si[I_GLTF_LOADED])
+    let axes = [view.x_axis, view.y_axis, view.z_axis, view.w_axis]
+    for a in axes {
+        h = light_sig_hash(h, std.f32.to_bits(a.x))
+        h = light_sig_hash(h, std.f32.to_bits(a.y))
+        h = light_sig_hash(h, std.f32.to_bits(a.z))
+        h = light_sig_hash(h, std.f32.to_bits(a.w))
+    }
+    let li = 0u32
+    while li < count {
+        let s = DF_LIGHT_STATE + li.to_u64() * LIGHT_STRIDE
+        let k = 0u64
+        while k < LIGHT_STRIDE {
+            h = light_sig_hash(h, std.f32.to_bits(df[s + k]))
+            k += 1u64
+        }
+        li += 1u32
+    }
+    h
 }
 
 /// Builds the RGBA32F light/tile texture in `df` for the current frame.
@@ -306,14 +374,22 @@ fn light_build_texture(mut df: [f32], si: [u32], view: math.Mat4,
         df[b + w * 3u64 + 3u64] = df[s + 15u64]
         li += 1u32
     }
+    let tan_half = std.f32.tan(fov * 0.5f32)
+    let half_x = std.f32.atan(tan_half * aspect)
+    let tan_x = std.f32.tan(half_x)
+    let cam = LightTileCam {
+        tx, ty, tile_px, width, height, fov, near, far, tan_half, half_x, tan_x,
+    }
     // Tile masks only pay off when lights leave tiles untouched: measure how
     // much of the grid they cover before writing them. The simple app shader
     // always reads the masks.
+    let rects = [(0u32, 0u32, 0u32, 0u32); 256]
     let covered = 0u64
     let lc = 0u32
     while lc < count {
-        let (x0, x1, y0, y1) = light_tile_rect(df, lc, view, width, height, tile_px,
-            fov, aspect, near, far)
+        let rect = light_tile_rect(df, lc, view, cam)
+        rects[lc.to_u64()] = rect
+        let (x0, x1, y0, y1) = rect
         covered += ((x1 - x0 + 1u32) * (y1 - y0 + 1u32)).to_u64()
         lc += 1u32
     }
@@ -330,8 +406,7 @@ fn light_build_texture(mut df: [f32], si: [u32], view: math.Mat4,
     }
     let lj = 0u32
     while lj < count {
-        let (x0, x1, y0, y1) = light_tile_rect(df, lj, view, width, height, tile_px,
-            fov, aspect, near, far)
+        let (x0, x1, y0, y1) = rects[lj.to_u64()]
         // Lights are visited once each, so adding the bit never carries.
         let word = (lj / LIGHT_BITS).to_u64()
         let bit = (1u32 << (lj % LIGHT_BITS)).to_f32()
