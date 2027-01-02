@@ -74,8 +74,7 @@ async function createShared(sourcesP) {
   const sources = await sourcesP;
   if (!Array.isArray(sources)) {
     device.destroy();
-    console.warn(`cherry3d webgpu: unavailable${sources instanceof Error ? ` (${sources.message})` : ''}; using WebGL2`);
-    return null;
+    throw sources instanceof Error ? sources : new Error('shaders unavailable');
   }
   device.addEventListener('uncapturederror', e => console.error('cherry3d webgpu:', e.error.message));
   const V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
@@ -347,7 +346,11 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     : WebAssembly.compile(await response.arrayBuffer()));
   const loadP = (envUrl || gltfUrl) ? import(new URL('load.js', url).href) : 0;
   const preP = loadP ? loadP.then(m => m.preload(url, envUrl, gltfUrl)).catch(() => null) : 0;
-  shared = await acquireShared(sources);
+  try { shared = await acquireShared(sources); }
+  catch (e) {
+    console.warn(`cherry3d webgpu: unavailable (${e && e.message}); using WebGL2`);
+    return null;
+  }
   if (!shared) {
     console.warn('cherry3d webgpu: unavailable; using WebGL2');
     return null;
