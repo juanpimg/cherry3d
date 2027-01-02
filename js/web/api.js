@@ -539,15 +539,16 @@ export async function createScene(canvas, options = {}) {
         checkIndex(index);
         if (!m16 || typeof m16.length !== 'number' || m16.length < 16)
           throw new Error('cherry3d: instance matrix needs 16 column-major numbers');
-        const a = new Float32Array(16);
         for (let k = 0; k < 16; k++) {
           const v = m16[k];
           if (typeof v !== 'number' || !Number.isFinite(v))
             throw new Error(`cherry3d: instance matrix[${k}] must be finite`);
-          a[k] = v;
         }
+        // Passed one by one: spreading an array into the call costs several
+        // times more than the wasm work it feeds.
         const ok = ex.cherry3d_sdk_store_set_matrix(st.sf, SF_LEN, st.si, SI_LEN,
-          handle._base + index, ...a) >>> 0;
+          handle._base + index, m16[0], m16[1], m16[2], m16[3], m16[4], m16[5], m16[6], m16[7],
+          m16[8], m16[9], m16[10], m16[11], m16[12], m16[13], m16[14], m16[15]) >>> 0;
         if (!ok) throw new Error(`cherry3d: instance ${index} matrix rejected`);
       },
       setColor(index, color) {
