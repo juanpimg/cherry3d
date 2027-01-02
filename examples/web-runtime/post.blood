@@ -213,7 +213,7 @@ pub const I_POST_DOF_RADIUS: u64 = 8240u64
 /// `si` offset: SSAO hemisphere radius in hundredths of a unit.
 pub const I_POST_SSAO_RADIUS: u64 = 8241u64
 /// `si` offset: base of the post shader offset/length table.
-pub const I_POST_SH_BASE: u64 = 8300u64
+pub const I_POST_SH_BASE: u64 = 8700u64
 /// u32 words per shader table entry (byte offset, byte length).
 pub const I_POST_SH_STRIDE: u64 = 2u64
 
