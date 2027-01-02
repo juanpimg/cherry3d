@@ -191,6 +191,25 @@ fn click_ray(sf: [f32], si: [u32], vp: math.Mat4) -> math.Ray {
     math.Ray.new(near_p, far_p.sub(near_p).normalize_or_zero())
 }
 
+/// Projection of the camera in `sf`: perspective, or orthographic when a view
+/// height is set.
+fn camera_projection(sf: [f32], aspect: f32, near: f32, far: f32) -> math.Mat4 {
+    let h = sf[F_ORTHO_HEIGHT] * 0.5f32
+    if h > 0.0f32 {
+        return math.Mat4.orthographic_rh_zo(-h * aspect, h * aspect, -h, h, near, far)
+    }
+    math.Mat4.perspective_rh_zo(sf[F_FOV], aspect, near, far)
+}
+
+/// The point shading and depth sorting look from. An orthographic camera has
+/// parallel view rays, so its eye is pushed far back along the view axis.
+fn camera_eye(sf: [f32], position: math.Vec3, target: math.Vec3) -> math.Vec3 {
+    if sf[F_ORTHO_HEIGHT] > 0.0f32 {
+        return target.add(position.sub(target).scale(1000.0f32))
+    }
+    position
+}
+
 /// Builds the frame command stream and draw records; returns the draw count.
 pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32],
                       mut db: [u8]) -> u32 {
@@ -201,13 +220,14 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
     lod_ensure(mut sf, mut si)
     lod_select(mut sf, mut si, pose.position)
     let view = math.Mat4.look_at_rh(pose.position, pose.target, math.Vec3.new(0.0f32, 1.0f32, 0.0f32))
-    let proj = math.Mat4.perspective_rh_zo(sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    let proj = camera_projection(sf, sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
     let vp = math.Mat4.mul(proj, view)
     let proj_post = post_jitter_projection(proj, si)
     let vp_post = math.Mat4.mul(proj_post, view)
-    sf[F_CAM_X] = pose.position.x
-    sf[F_CAM_Y] = pose.position.y
-    sf[F_CAM_Z] = pose.position.z
+    let eye = camera_eye(sf, pose.position, pose.target)
+    sf[F_CAM_X] = eye.x
+    sf[F_CAM_Y] = eye.y
+    sf[F_CAM_Z] = eye.z
     // Resolved once the store is up to date; a declined frame leaves it pending.
     let click: Option<math.Ray> = .None
     let webgpu = si[I_BACKEND] == BACKEND_WEBGPU

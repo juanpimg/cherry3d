@@ -382,6 +382,8 @@ fn light_build_texture(mut df: [f32], si: [u32], view: math.Mat4,
         df[b + w * 3u64 + 3u64] = df[s + 15u64]
         li += 1u32
     }
+    // The tile binning assumes a perspective frustum; `fov` 0 is orthographic.
+    if fov <= 0.0f32 { return LIGHT_ROWS.to_u32() }
     let tan_half = std.f32.tan(fov * 0.5f32)
     let half_x = std.f32.atan(tan_half * aspect)
     let tan_x = std.f32.tan(half_x)

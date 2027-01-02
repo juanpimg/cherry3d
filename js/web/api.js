@@ -27,6 +27,8 @@ const DF_LIGHT_STATE = 70000, LIGHT_STRIDE = 16;
 const MAX_MESHES = 128, MAX_GEOMETRIES = 32, MAX_MATERIALS = 4096, MAT_INLINE = 32;
 const MAX_CROWD = 65536;
 const POST_FLAGS = { hdr: 1, bloom: 2, ssao: 4, fxaa: 8, taa: 16, dof: 32, msaa: 64 };
+// ssao and dof rebuild view positions from a perspective depth buffer.
+const ORTHO_UNSUPPORTED_POST = POST_FLAGS.ssao | POST_FLAGS.dof;
 const TONEMAPS = { neutral: 0, aces: 1, agx: 2 };
 
 const view = (b, off, C, n) => new C(b.exports.memory.buffer, off, n);
@@ -738,6 +740,15 @@ export async function createScene(canvas, options = {}) {
     },
     get fov() { return sf()[9]; },
     set fov(v) { sf()[9] = checkFov(v); },
+    /** World height of an orthographic view; 0 is the perspective camera. */
+    get orthoHeight() { return sf()[31]; },
+    set orthoHeight(v) {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0)
+        throw new Error('cherry3d: camera.orthoHeight must be a finite number >= 0 (0 = perspective)');
+      if (v > 0 && (si()[I_POST_FLAGS] & ORTHO_UNSUPPORTED_POST))
+        throw new Error('cherry3d: ssao and dof need a perspective camera; disable them first');
+      sf()[31] = v;
+    },
     get near() { return sf()[10]; },
     set near(v) {
       if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v >= sf()[11])
@@ -766,6 +777,7 @@ export async function createScene(canvas, options = {}) {
       }
       if (near >= far) throw new Error(`cherry3d: camera.near (${near}) must be less than far (${far})`);
       f[10] = near; f[11] = far;
+      if (spec.orthoHeight !== undefined) this.orthoHeight = spec.orthoHeight;
       if (spec.target) this.target = spec.target;
       if (spec.position) this.position = spec.position;
     },
@@ -828,6 +840,8 @@ export async function createScene(canvas, options = {}) {
       let flags = i[I_POST_FLAGS];
       for (const [k, bit] of Object.entries(POST_FLAGS))
         if (o[k] !== undefined) flags = o[k] ? (flags | bit) : (flags & ~bit);
+      if (f[31] > 0 && (flags & ORTHO_UNSUPPORTED_POST))
+        throw new Error('cherry3d: ssao and dof need a perspective camera');
       i[I_POST_FLAGS] = flags;
       if (o.tonemap !== undefined)
         i[I_POST_TONEMAP] = typeof o.tonemap === 'number' ? o.tonemap : TONEMAPS[o.tonemap] ?? 0;

@@ -125,7 +125,7 @@ fn lights_shadow_prepare(mut sf: [f32], mut si: [u32], mut df: [f32],
     let cam_pos = math.Vec3.new(sf[F_CAM_X], sf[F_CAM_Y], sf[F_CAM_Z])
     shadow_put_par(mut sf, mut df, 4u64, fwd.x, fwd.y, fwd.z, far)
     if n > 0u32 {
-        let proj = math.Mat4.perspective_rh_zo(sf[F_FOV], aspect, near, far)
+        let proj = camera_projection(sf, aspect, near, far)
         let vp = math.Mat4.mul(proj, view)
         let inv = math.Mat4.try_inverse(vp) ?? math.Mat4.IDENTITY
         let s0 = near
@@ -135,8 +135,9 @@ fn lights_shadow_prepare(mut sf: [f32], mut si: [u32], mut df: [f32],
             // Frustum slice corners in world space.
             let mn = [std.f32.INFINITY, std.f32.INFINITY, std.f32.INFINITY]
             let mx = [-std.f32.INFINITY, -std.f32.INFINITY, -std.f32.INFINITY]
-            let z0 = slice_ndc_z(s0, near, far)
-            let z1 = slice_ndc_z(s1, near, far)
+            let flat = sf[F_ORTHO_HEIGHT] > 0.0f32
+            let z0 = if flat { (s0 - near) / (far - near) } else { slice_ndc_z(s0, near, far) }
+            let z1 = if flat { (s1 - near) / (far - near) } else { slice_ndc_z(s1, near, far) }
             let k = 0u64
             while k < 8u64 {
                 let z = if (k & 4u64) != 0u64 { z1 } else { z0 }

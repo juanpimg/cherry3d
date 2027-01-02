@@ -10,6 +10,8 @@
 - **Nuevo (`@cherry3d/web/api`):** `updatePointLight(id, spec)` y
   `removePointLight(id)` mueven, cambian o quitan luces en vivo, como al mutar o
   retirar una luz de three.js.
+- **Nuevo (`@cherry3d/web/api`):** cámara ortográfica con
+  `camera.orthoHeight`, como `OrthographicCamera`. Sin `ssao` ni `dof`.
 
 ## No publicado · migración a Blood 0.0.30
 

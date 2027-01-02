@@ -5,7 +5,9 @@ export type Vec3 = [number, number, number];
 /** Linear RGBA array `[r, g, b]` / `[r, g, b, a]`, or a number/`'#rrggbb'`
  *  sRGB colour converted to linear (three.js `Color.setHex` semantics). */
 export type Color = Vec3 | [number, number, number, number] | number | string;
-export type CameraSpec = { position?: Vec3; target?: Vec3; fov?: number; near?: number; far?: number };
+export type CameraSpec = { position?: Vec3; target?: Vec3; fov?: number; near?: number; far?: number;
+  /** World height of an orthographic view (like three.js `top - bottom`); 0 is perspective. */
+  orthoHeight?: number };
 export type LightSpec = {
   ambient?: Vec3;
   /** Direction from the surface towards the light (e.g. `[0.4, 0.8, 0.5]`). */
@@ -132,6 +134,8 @@ export interface Camera {
   fov: number;
   near: number;
   far: number;
+  /** > 0 switches to an orthographic camera (not with `ssao`/`dof`). */
+  orthoHeight: number;
   set(spec: CameraSpec): void;
 }
 /** Thin typed view of the wasm state. All scene logic stays in Blood. */
