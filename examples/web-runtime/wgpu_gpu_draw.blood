@@ -102,7 +102,7 @@ pub fn wg_gpu_emit(mut sf: [f32], mut si: [u32], mut out: [u32], mut db: [u8],
         let off = 0u64
         while off < total {
             let bytes = if total - off < chunk { total - off } else { chunk }
-            if store.records_ptr != 0u64 && si[I_STORE_PTR_STALE] == 0u32 {
+            if store.records_ptr != 0u64 && si[I_STORE_PTR_STALE] == 0u32 && !store.ptr_stale {
                 let src = store.records_ptr + off
                 cur = emit_cmd(mut out, cur, WG_GPU_UPLOAD,
                     src.to_u32() | 0x80000000u32,

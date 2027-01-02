@@ -11,9 +11,14 @@ extern service SlicePtr {
 /// before building commands. Frames that rebuild the layout skip direct
 /// uploads until the next refresh.
 pub fn store_bind_ptr(mut si: [u32]) needs { SlicePtr } {
-    if !store_exists(si) || si[I_STORE_PTR_STALE] == 0u32 { return }
+    if !store_exists(si) { return }
     let store = store_open(mut si)
+    if si[I_STORE_PTR_STALE] == 0u32 && !store.ptr_stale {
+        store_close(mut si, move store)
+        return
+    }
     store.records_ptr = SlicePtr.ptr_of(store.records.view_of())
+    store.ptr_stale = false
     store_close(mut si, move store)
     si[I_STORE_PTR_STALE] = 0u32
 }

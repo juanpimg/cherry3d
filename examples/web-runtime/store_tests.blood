@@ -801,3 +801,50 @@ test "web_runtime store: dirty ranges merge small gaps and fall back to the whol
     assert (ups[0u64].0 >> 4u32) == 0u32
     assert ups[0u64].2 == 300u32 * STORE_RECORD.to_u32()
 }
+
+test "web_runtime store: record pointer refreshes after growth within a frame" {
+    let rig = store_rig()
+    let store = store_open(mut rig.si)
+    let i = 0u32
+    while i < 4u32 {
+        let _ = store.add(rig.sf, rig.si, 0u32, 0u32, store_at(0.0f32, 0.0f32, 0.0f32))
+        i += 1u32
+    }
+    store_close(mut rig.si, move store)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    provide { SlicePtr } { store_bind(mut rig) }
+    let _ = store_frame(mut rig)
+    let s = store_open(mut rig.si)
+    let old_ptr = s.records_ptr
+    store_close(mut rig.si, move s)
+
+    // Bind first, then grow the record vector in the same frame: the cached
+    // address must be treated as stale until the next bind.
+    provide { SlicePtr } { store_bind(mut rig) }
+    let more = store_open(mut rig.si)
+    i = 0u32
+    while i < 300u32 {
+        let _ = more.add(rig.sf, rig.si, 0u32, 0u32, store_at(0.0f32, 0.0f32, 0.0f32))
+        i += 1u32
+    }
+    store_close(mut rig.si, move more)
+    let draws = store_frame(mut rig)
+    assert draws == 1u32
+    let s2 = store_open(mut rig.si)
+    let new_ptr = s2.records_ptr
+    assert s2.ptr_stale
+    store_close(mut rig.si, move s2)
+    let ups = store_upload_cmds(rig.out)
+    let u = 0u64
+    while u < ups.len() {
+        let direct = (ups[u].0 & 4u32) != 0u32
+        if direct && new_ptr != old_ptr { assert ups[u].3 != old_ptr.to_u32() }
+        u += 1u64
+    }
+    provide { SlicePtr } { store_bind(mut rig) }
+    let s3 = store_open(mut rig.si)
+    assert !s3.ptr_stale
+    assert s3.records_ptr != 0u64
+    store_close(mut rig.si, move s3)
+}

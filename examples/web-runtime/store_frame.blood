@@ -393,7 +393,8 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
     let lost = si[I_STORE_PROG_READY] == 0u32
     // A layout rebuild replaces the record vector: its cached address is
     // refreshed next frame, so this frame gathers through db as before.
-    let direct_ok = s.records_ptr != 0u64 && si[I_STORE_PTR_STALE] == 0u32 && !gltf && s.layout_ver == ver_before
+    let direct_ok = s.records_ptr != 0u64 && si[I_STORE_PTR_STALE] == 0u32 && !s.ptr_stale
+        && !gltf && s.layout_ver == ver_before
     let sig = store_mask_sig(s, si, frustum, view, stage, gltf)
     if !s.mask_valid || s.mask_sig != sig {
         s.mask_cache.clear()

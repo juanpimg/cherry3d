@@ -93,6 +93,8 @@ pub struct MeshStore {
     records: Vec<u8>
     /// Absolute wasm address of `records`, refreshed once per frame.
     records_ptr: u64
+    /// True when the record vector may have moved since the last refresh.
+    ptr_stale: bool
     boxes: Vec<f32>
     local: Vec<f32>
     colors: Vec<f32>
@@ -169,6 +171,7 @@ fn store_new() -> MeshStore {
         id_of: Vec.new<u32>(),
         records: Vec.new<u8>(),
         records_ptr: 0u64,
+        ptr_stale: true,
         boxes: Vec.new<f32>(),
         local: Vec.filled<f32>(STORE_GEOMS.to_u64() * 6u64, 0.0f32),
         colors: Vec.new<f32>(),
@@ -286,6 +289,8 @@ fn store_push(mut s: MeshStore, geom: u32, material: u32, m: math.Mat4,
     s.slot_of.push(id)
     s.id_of.push(id)
     s.records.resize_u8((n + 1u64) * STORE_RECORD, 0u8)
+    // The record vector may move on growth; refresh the cached address.
+    s.ptr_stale = true
     let k = 0u64
     while k < STORE_BOX {
         s.boxes.push(0.0f32)
@@ -652,6 +657,7 @@ fn store_layout(mut s: MeshStore) {
         slot += 1u64
     }
     s.records = records
+    s.ptr_stale = true
     s.boxes = boxes
     s.layout_ver += 1u32
     // Cut every group of equal key into chunks.

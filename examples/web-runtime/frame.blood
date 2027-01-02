@@ -300,7 +300,7 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
         let lazy = if webgpu {
             let check = store_open(mut si)
             let n = check.len()
-            let ready = wg_gpu_ready(si, check, total.to_u32())
+            let ready = wg_gpu_ready(si, check, total.to_u32()) && !check.stale && !check.ptr_stale
             store_close(mut si, move check)
             ready && si[I_WGPU_GPU_DRAW] != WGPU_GPU_DRAW_FORCE_CPU
                 && (si[I_WGPU_GPU_DRAW] != 0u32
