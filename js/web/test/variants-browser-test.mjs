@@ -90,7 +90,8 @@ try {
   await cdp('Page.navigate', { url: `${base}/js/web/test/harness.html` });
   await sleep(400);
 
-  const shot = async (wasm, gltf, env) => evalJS(`(async () => {
+  const shot = async (wasm, gltf, env, noGpu = false) => evalJS(`(async () => {
+    window.__cherry3dNoGpuIbl = ${!!noGpu};
     const { mount } = await import('${base}/js/web/index.js');
     const c = document.getElementById('c');
     const b = await mount(c, '${base}/js/web/dist/${wasm}',
@@ -132,12 +133,14 @@ try {
 
   const envGlb = 'films/showcase/assets/Fox.glb', envHdr = 'films/showcase/assets/studio_small_09_1k.hdr';
   if (fs.existsSync(path.join(ROOT, envGlb)) && fs.existsSync(path.join(ROOT, envHdr))) {
-    const fullEnv = await shot('cherry3d-web.wasm', envGlb, envHdr);
+    // Full runtime uses the GPU IBL by default; the deterministic CPU path is
+    // the reference and must stay bit-identical to the glTF-lite variant.
+    const fullEnv = await shot('cherry3d-web.wasm', envGlb, envHdr, true);
     const liteEnv = await shot('cherry3d-gltf.wasm', envGlb, envHdr);
     const ed = fullEnv.raw.map((v, i) => v !== liteEnv.raw[i] ? [i, v, liteEnv.raw[i]] : null).filter(Boolean);
     if (ed.length) console.log('env cmd diffs', JSON.stringify(ed.slice(0, 10)));
-    check(liteEnv.px === fullEnv.px, `glTF+HDR differs: ${liteEnv.px} vs ${fullEnv.px}`);
-    console.log(`ok cherry3d-gltf.wasm glTF+HDR pixels = full (px=${liteEnv.px})`);
+    check(liteEnv.px === fullEnv.px, `glTF+HDR CPU reference differs: ${liteEnv.px} vs ${fullEnv.px}`);
+    console.log(`ok cherry3d-gltf.wasm glTF+HDR CPU reference = full (px=${liteEnv.px})`);
   }
 
   const js = br('js/web/index.js'), load = br('js/web/dist/load.js'),

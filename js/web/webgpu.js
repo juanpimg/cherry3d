@@ -279,7 +279,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 
   // `sdk_codec` is the only import this backend needs; load.js installs it.
-  const core = { h: [], f: 0 };
+  const core = { h: [], f: 0, device: gpu.device };
   const env = new Proxy({}, { get: (_, name) => name === 'sdk_codec' ? (...a) => core.c(...a) : () => {} });
   const url = new URL(wasmUrl, location.href);
   // Start load.js and its asset/worker downloads while wasm compiles.

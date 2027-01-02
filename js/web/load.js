@@ -242,17 +242,60 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
         ex._initialize?.();
         return modules[i] = ex;
     };
+    let envPending = null;
     if (envUrl) {
         const data = new Uint8Array(await (await pre.env).arrayBuffer());
-        let code;
-        do {
-            const at = stage(data);
-            code = x.cherry3d_sdk_load_env(a[2], a[3], a[12], a[13], at, data.length) >>> 0;
-            x.blood_free(at, data.length);
-        } while (code === 72 && (grow(), true));
-        if (code) throw new Error(`cherry3d: invalid HDR environment (C3D-00${code})`);
+        const align4 = n => (n + 3) & ~3;
+        const cpuEnv = () => {
+            let code;
+            do {
+                const at = stage(data);
+                code = x.cherry3d_sdk_load_env(a[2], a[3], a[12], a[13], at, data.length) >>> 0;
+                x.blood_free(at, data.length);
+            } while (code === 72 && (grow(), true));
+            if (code) throw new Error(`cherry3d: invalid HDR environment (C3D-00${code})`);
+        };
+        if (!globalThis.__cherry3dNoGpuIbl && x.cherry3d_sdk_env_prepare) {
+            const si = a[2] >>> 2, oldUsed = words()[si + 8201];
+            let code;
+            do {
+                const at = stage(data);
+                code = x.cherry3d_sdk_env_prepare(a[2], a[3], a[12], a[13], at, data.length) >>> 0;
+                x.blood_free(at, data.length);
+            } while (code === 72 && (grow(), true));
+            if (code) throw new Error(`cherry3d: invalid HDR environment (C3D-00${code})`);
+            const w = words(), cubeOff = align4(w[si + 8201]);
+            const mipBytes = 6 * 16 * (128 * 128 + 64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4);
+            const lutOff = align4(cubeOff + mipBytes), end = lutOff + 16 * 16 * 16;
+            if (end > a[13]) { w[need()] = end; grow(); }
+            words()[si + 8201] = end;
+            envPending = (async () => {
+                try {
+                    const ww = words();
+                    const ibl = await import(new URL("ibl.js", wasmUrl).href);
+                    const res = await ibl.iblGPU(k, (a[12] >>> 0) + ww[si + 8225], ww[si + 8226],
+                        ww[si + 8227], (a[12] >>> 0) + ww[si + 8228], ww[si + 8229]);
+                    if (!res || !res.mips || !res.lut) throw 0;
+                    const out = bytes(), base = a[12] >>> 0, s2 = words();
+                    let cursor = cubeOff;
+                    for (const m of res.mips) {
+                        out.set(new Uint8Array(m.buffer, m.byteOffset, m.byteLength), base + cursor);
+                        cursor += m.length * 4;
+                    }
+                    out.set(new Uint8Array(res.lut.buffer, res.lut.byteOffset, res.lut.byteLength), base + lutOff);
+                    s2[si + 8211] = cubeOff; s2[si + 8212] = 128; s2[si + 8213] = 6;
+                    s2[si + 8214] = lutOff; s2[si + 8215] = 16;
+                    s2[si + 8210] = 1; s2[si + 8216] = 0; s2[si + 8217] = 0;
+                    return true;
+                } catch (_) {
+                    words()[si + 8201] = oldUsed;
+                    cpuEnv();
+                    return false;
+                }
+            })();
+        } else cpuEnv();
     }
-    if (!glbUrl) return;
+    if (!glbUrl) { if (envPending) await envPending; return; }
     const data = await pre.glbData;
     if (pre.jsonMatch) {
         const m = await pre.warm;
@@ -269,6 +312,7 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
     // Draco runs first in the shared worker pool; wasm parses as soon as Draco
     // is ready (CODEC_FLAG_DEFER_KTX2 reserves KTX2 staging).
     await work.dracoReady;
+    if (envPending) await envPending;
     let code;
     for (;;) {
         const glb = stage(data);

@@ -80,3 +80,46 @@ pub fn gltf_load_env(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32 {
     si[I_GLTF_DB_USED] = cursor.to_u32()
     0u32
 }
+
+/// Decodes an HDR environment and stages its equirectangular f32 pixels plus
+/// the packed GLSL IBL sources in `db` for the GPU path. The CPU path remains
+/// `gltf_load_env` (deterministic reference and fallback). Returns 0 or a C3D
+/// code (60..62, 72 when `db` must grow).
+pub fn gltf_env_prepare(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32 {
+    if bytes.len() == 0u64 { return 60u32 }
+    if si[I_GLTF_FS_LEN] == 0u32 { gltf_init_shaders(mut si, mut db) }
+    let decoded: Result<cherry3d.loaders.textures.HdrImage,
+        cherry3d.loaders.textures.TextureError> =
+        try { .Ok(cherry3d.loaders.textures.decode_rgbe_hdr(bytes)?) }
+        catch { e => .Err(e) }
+    let img = match decoded {
+        .Err(e) => return tex_err_code(e),
+        .Ok(v) => v,
+    }
+    let src = cherry3d.host.web.gl.GLSL_WEB_IBL_SRC
+    let sh_off = align4(si[I_GLTF_DB_USED].to_u64())
+    let eq_off = align4(sh_off + src.len())
+    let pixels = img.pixels.view_of()
+    let total = eq_off + pixels.len() * 4u64
+    if total > db.len() {
+        si[I_GLTF_NEED_BYTES] = total.to_u32()
+        return CODE_NEED_DB
+    }
+    let i = 0u64
+    while i < src.len() {
+        db[sh_off + i] = src.byte(i)
+        i += 1u64
+    }
+    let k = 0u64
+    while k < pixels.len() {
+        put_f32_le(mut db, eq_off + k * 4u64, pixels[k])
+        k += 1u64
+    }
+    si[I_ENV_EQ_OFF] = eq_off.to_u32()
+    si[I_ENV_EQ_W] = img.width
+    si[I_ENV_EQ_H] = img.height
+    si[I_ENV_GLSL_OFF] = sh_off.to_u32()
+    si[I_ENV_GLSL_LEN] = src.len().to_u32()
+    si[I_GLTF_DB_USED] = total.to_u32()
+    0u32
+}

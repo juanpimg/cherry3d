@@ -1,0 +1,494 @@
+{
+  "schema": 2,
+  "generated": "2027-01-02T11:10:27.752Z",
+  "repo": "/home/jp/.cache/c3d-wt/fix-load",
+  "threeVersion": "188",
+  "environment": {
+    "threeVersion": "188",
+    "webglRenderer": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4060 Laptop GPU/PCIe/SSE2, OpenGL ES 3.2)",
+    "timerQuery": true,
+    "webgpu": {
+      "vendor": "nvidia",
+      "architecture": "lovelace",
+      "timestamp": true
+    },
+    "preciseMemory": true,
+    "gc": true,
+    "cpuModel": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "chromeVersion": "Google Chrome 159.0.8154.112",
+    "width": 1920,
+    "height": 1080,
+    "loads": 5,
+    "frames": 240
+  },
+  "methodology": {
+    "ratio": "three/cherry (>1 gana cherry3d)",
+    "tie": "intervalos p25–p75 solapados o |ratio-1| < 5 %",
+    "primary": "WebGL2: wall ms/frame con 1 sync GPU/batch; WebGPU: max(CPU, GPU timestamp-query) sin espera de cola",
+    "cpu": "performance.now() alrededor de N frames sin sync interno",
+    "gpu": "EXT_disjoint_timer_query_webgl2 / WebGPU timestamp-query",
+    "validity": "no válida si falla MAE<=2, píxeles no fondo, colores, animación, draws/triángulos iguales, getError/consola o resolución del temporizador",
+    "unsupported": "lo que un motor no soporta se publica como no soportado, no como victoria del otro"
+  },
+  "neutralPbrReference": {
+    "source": "bench/browser/exact-scene-fixture.js (Q16.16 CPU reference)",
+    "width": 16,
+    "height": 16,
+    "mismatches": 0,
+    "first": null
+  },
+  "cases": [
+    {
+      "id": "download_min",
+      "label": "descarga mínima",
+      "metric": "descarga mínima (JS+wasm brotli q11)",
+      "unit": "bytes brotli",
+      "conditions": "página mínima / página glTF, three.js r188 tree-shaken y minificado con esbuild",
+      "cherry": {
+        "median": 35942,
+        "interval": [
+          35942,
+          35942
+        ],
+        "detail": {
+          "index.js": 5118,
+          "cherry3d-core.wasm": 30824
+        }
+      },
+      "three": {
+        "median": 112246,
+        "interval": [
+          112246,
+          112246
+        ],
+        "detail": "three.module.js bundle"
+      },
+      "ratio": 3.123,
+      "cause": "wasm de runtime completo frente al bundle ES mínimo de r188",
+      "fixFile": "examples/web-runtime/main.blood, js/web/build.sh",
+      "verdict": "gana"
+    },
+    {
+      "id": "download_gltf",
+      "label": "descarga con glTF",
+      "metric": "descarga glTF (JS+wasm+loaders brotli q11)",
+      "unit": "bytes brotli",
+      "conditions": "página mínima / página glTF, three.js r188 tree-shaken y minificado con esbuild",
+      "cherry": {
+        "median": 123153,
+        "interval": [
+          123153,
+          123153
+        ],
+        "detail": {
+          "index.js": 5118,
+          "cherry3d-gltf.wasm": 108801,
+          "load.js": 5279,
+          "workers.js": 3955
+        }
+      },
+      "three": {
+        "median": 165233,
+        "interval": [
+          165233,
+          165233
+        ],
+        "detail": "three.module.js bundle"
+      },
+      "ratio": 1.342,
+      "cause": "wasm + loaders/workers frente al bundle glTF de r188",
+      "fixFile": "js/web/load.js, examples/web-runtime/codec.blood",
+      "verdict": "gana"
+    },
+    {
+      "id": "pbr_accuracy@gl2",
+      "label": "exactitud PBR (DamagedHelmet+HDR) · WebGL2",
+      "metric": "ms/frame",
+      "unit": "ms",
+      "primary": "wall (1 sync GPU/batch)",
+      "conditions": "exactitud PBR (DamagedHelmet+HDR); 1920x1080; 5 cargas alternas × 240 frames; webgl2; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": [
+        "default"
+      ],
+      "cherry": {
+        "median": 0.108,
+        "interval": [
+          0.1,
+          0.109
+        ],
+        "samples": [
+          0.109,
+          0.108,
+          0.118,
+          0.084,
+          0.1
+        ],
+        "wallMs": 0.108,
+        "cpuMs": 0.021,
+        "gpuMs": 0.056,
+        "stability": {
+          "p95": 1.2,
+          "p99": 1.2,
+          "droppedFrames": 0
+        },
+        "garbageBytesPerFrame": 0,
+        "jsHeapBytes": 27614090,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 1,
+            "triangles": 15452,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 80281600
+          },
+          "three": {
+            "draws": 2,
+            "triangles": 30904,
+            "geometries": 1,
+            "textures": 9
+          }
+        }
+      },
+      "three": {
+        "median": 0.134,
+        "interval": [
+          0.123,
+          0.157
+        ],
+        "samples": [
+          0.157,
+          0.123,
+          0.113,
+          0.134,
+          0.169
+        ],
+        "wallMs": 0.134,
+        "cpuMs": 0.061,
+        "gpuMs": 0.116,
+        "stability": {
+          "p95": 1.5,
+          "p99": 1.5,
+          "droppedFrames": 0
+        },
+        "garbageBytesPerFrame": -7456,
+        "jsHeapBytes": 17573200,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 2,
+          "triangles": 30904,
+          "geometries": 1,
+          "textures": 9
+        }
+      },
+      "ratio": 1.241,
+      "verdict": "gana",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": 0.4334,
+        "max": 175,
+        "exactRatio": 0.9242,
+        "resizeSizes": null,
+        "diffPixels": 57294,
+        "darkBias": 54189,
+        "brightBias": 3105,
+        "cherry": {
+          "background": [
+            13,
+            15,
+            23
+          ],
+          "nonBg": 152916,
+          "nonBgPct": 7.374,
+          "distinctColors": 2729,
+          "meanLum": 22.69,
+          "draws": 1,
+          "triangles": 15452,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "three": {
+          "background": [
+            13,
+            15,
+            23
+          ],
+          "nonBg": 150746,
+          "nonBgPct": 7.27,
+          "distinctColors": 2659,
+          "meanLum": 23.07,
+          "draws": 2,
+          "triangles": 30904,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "sameImage": true,
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "resourceCycle": null,
+      "cause": "diferencias de BRDF / IBL / tono frente a r188",
+      "fixFile": "pkg/cherry3d/host.web/gl/pbr.blood"
+    },
+    {
+      "id": "pbr_accuracy@wgpu",
+      "label": "exactitud PBR (DamagedHelmet+HDR) · WebGPU",
+      "metric": "ms/frame",
+      "unit": "ms",
+      "primary": "max(CPU, GPU timestamp-query)",
+      "conditions": "exactitud PBR (DamagedHelmet+HDR); 1920x1080; 5 cargas alternas × 240 frames; webgpu; three variante=default",
+      "threeVariant": "default",
+      "threeVariants": [
+        "default"
+      ],
+      "cherry": {
+        "median": 0.054,
+        "interval": [
+          0.054,
+          0.066
+        ],
+        "samples": [
+          0.066,
+          0.054,
+          0.072,
+          0.054,
+          0.054
+        ],
+        "wallMs": 0.663,
+        "cpuMs": 0.05,
+        "gpuMs": 0.054,
+        "stability": {
+          "p95": 0.5,
+          "p99": 0.5,
+          "droppedFrames": 0
+        },
+        "garbageBytesPerFrame": -14690,
+        "jsHeapBytes": 98835760,
+        "gpuAllocBytes": null,
+        "info": {
+          "cherry": {
+            "draws": 2,
+            "triangles": 30904,
+            "fallback": 0,
+            "dropped": 0,
+            "wasmBytes": 80281600
+          },
+          "three": {
+            "draws": 2,
+            "triangles": 15453,
+            "geometries": 2,
+            "textures": 9
+          }
+        }
+      },
+      "three": {
+        "median": 0.161,
+        "interval": [
+          0.152,
+          0.228
+        ],
+        "samples": [
+          0.228,
+          0.161,
+          0.273,
+          0.152,
+          0.15
+        ],
+        "wallMs": 0.725,
+        "cpuMs": 0.161,
+        "gpuMs": 0.073,
+        "stability": {
+          "p95": 0.7,
+          "p99": 0.7,
+          "droppedFrames": 0
+        },
+        "garbageBytesPerFrame": -6218,
+        "jsHeapBytes": 100590904,
+        "gpuAllocBytes": null,
+        "info": {
+          "draws": 2,
+          "triangles": 15453,
+          "geometries": 2,
+          "textures": 9
+        }
+      },
+      "ratio": 2.981,
+      "verdict": "gana",
+      "unsupported": null,
+      "setupError": null,
+      "validation": {
+        "mae": 0.4321,
+        "max": 176,
+        "exactRatio": 0.9243,
+        "resizeSizes": null,
+        "diffPixels": 56973,
+        "darkBias": 53847,
+        "brightBias": 3126,
+        "cherry": {
+          "background": [
+            13,
+            15,
+            23
+          ],
+          "nonBg": 152775,
+          "nonBgPct": 7.368,
+          "distinctColors": 2734,
+          "meanLum": 22.71,
+          "draws": 2,
+          "triangles": 30904,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "three": {
+          "background": [
+            13,
+            15,
+            23
+          ],
+          "nonBg": 151096,
+          "nonBgPct": 7.287,
+          "distinctColors": 2660,
+          "meanLum": 23.08,
+          "draws": 2,
+          "triangles": 15453,
+          "glError": 0,
+          "animDiff": null,
+          "animValid": null
+        },
+        "sameImage": true,
+        "valid": true,
+        "problems": []
+      },
+      "invalidReasons": null,
+      "resourceCycle": null,
+      "cause": "diferencias de BRDF / IBL / tono frente a r188",
+      "fixFile": "pkg/cherry3d/host.web/gl/pbr.blood"
+    },
+    {
+      "id": "first_frame@gl2",
+      "label": "tiempo hasta primer frame (GLB+HDR) · WebGL2",
+      "metric": "ms hasta primer frame",
+      "unit": "ms",
+      "primary": "mount → 1 frame sync",
+      "conditions": "tiempo hasta primer frame (GLB+HDR); 5 cargas alternas; 1920x1080; webgl2; un motor y documento nuevos por medición",
+      "cherry": {
+        "median": 421,
+        "interval": [
+          353.3,
+          564.2
+        ],
+        "samples": [
+          564.2,
+          421,
+          353.3,
+          675.3,
+          298.5
+        ],
+        "wallMs": 421
+      },
+      "three": {
+        "median": 318.3,
+        "interval": [
+          239.4,
+          418.8
+        ],
+        "samples": [
+          563.7,
+          418.8,
+          214.8,
+          318.3,
+          239.4
+        ],
+        "wallMs": 318.3
+      },
+      "ratio": 0.756,
+      "verdict": "empata",
+      "validation": {
+        "mae": 1.6929,
+        "max": 21,
+        "exactRatio": 0.593381,
+        "sameImage": true,
+        "cherry": {
+          "nonBg": 1107551,
+          "nonBgPct": 53.412,
+          "colors": 61
+        },
+        "three": {
+          "nonBg": 1107551,
+          "nonBgPct": 53.412,
+          "colors": 59
+        },
+        "valid": true
+      },
+      "invalidReasons": null,
+      "cause": "carga GLB+HDR y compilación de shaders en el arranque",
+      "fixFile": "js/web/load.js, examples/web-runtime/gltf_load.blood"
+    },
+    {
+      "id": "first_frame@wgpu",
+      "label": "tiempo hasta primer frame (GLB+HDR) · WebGPU",
+      "metric": "ms hasta primer frame",
+      "unit": "ms",
+      "primary": "mount → 1 frame sync",
+      "conditions": "tiempo hasta primer frame (GLB+HDR); 5 cargas alternas; 1920x1080; webgpu; un motor y documento nuevos por medición",
+      "cherry": {
+        "median": 442.9,
+        "interval": [
+          442.3,
+          476.8
+        ],
+        "samples": [
+          476.8,
+          441.9,
+          442.9,
+          504.9,
+          442.3
+        ],
+        "wallMs": 442.9
+      },
+      "three": {
+        "median": 443.4,
+        "interval": [
+          410.4,
+          531.4
+        ],
+        "samples": [
+          603.2,
+          410.4,
+          349.6,
+          531.4,
+          443.4
+        ],
+        "wallMs": 443.4
+      },
+      "ratio": 1.001,
+      "verdict": "empata",
+      "validation": {
+        "mae": 1.6782,
+        "max": 21,
+        "exactRatio": 0.593562,
+        "sameImage": true,
+        "cherry": {
+          "nonBg": 1107551,
+          "nonBgPct": 53.412,
+          "colors": 61
+        },
+        "three": {
+          "nonBg": 1107551,
+          "nonBgPct": 53.412,
+          "colors": 59
+        },
+        "valid": true
+      },
+      "invalidReasons": null,
+      "cause": "carga GLB+HDR y compilación de shaders en el arranque",
+      "fixFile": "js/web/load.js, examples/web-runtime/gltf_load.blood"
+    }
+  ]
+}

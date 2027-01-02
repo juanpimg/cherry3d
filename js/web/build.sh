@@ -8,6 +8,7 @@ export BLOOD_WASM_LD="$PWD/js/web/wasm-ld-undef.sh"
 mkdir -p js/web/dist
 cp js/web/workers.js js/web/dist/workers.js
 cp js/web/load.js js/web/dist/load.js
+cp js/web/ibl.js js/web/dist/ibl.js
 for pair in \
     "examples/web-runtime:cherry3d-web.wasm" \
     "examples/web-core:cherry3d-core.wasm" \

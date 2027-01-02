@@ -81,6 +81,13 @@ pub fn sdk_load_env(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32 {
     gltf_load_env(mut si, mut db, bytes)
 }
 
+/// Decodes an HDR environment and stages equirect pixels and GLSL IBL sources
+/// for the GPU path; returns 0 or a numeric C3D code (72 to grow `db`).
+@export("cherry3d_sdk_env_prepare")
+pub fn sdk_env_prepare(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32 {
+    gltf_env_prepare(mut si, mut db, bytes)
+}
+
 /// Selects backend (0 WebGL2, 1 WebGPU); returns 0 or `WG_NO_*`, leaving
 /// WebGL2 selected on decline.
 @export("cherry3d_sdk_set_backend")
