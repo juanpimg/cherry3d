@@ -174,13 +174,13 @@ pub const I_GLTF_HAS_PHYSICAL: u64 = 8223u64
 /// a 64-bit signature of the pass inputs and a valid flag.
 pub const I_GLTF_SHADOW_SIG: u64 = 8224u64
 /// `si` word: end of the animation key/value region in `df` (first free word).
-pub const I_GLTF_ANIM_END: u64 = 8227u64
+pub const I_GLTF_ANIM_END: u64 = 8340u64
 /// `si` word: base word in `df` of the per-instance crowd skin palettes.
-pub const I_SKIN_PAL_BASE: u64 = 8361u64
+pub const I_SKIN_PAL_BASE: u64 = 8343u64
 /// `si` word: total matrices in the per-instance palette region.
-pub const I_SKIN_PAL_MATS: u64 = 8362u64
+pub const I_SKIN_PAL_MATS: u64 = 8344u64
 /// `si` word: matrices one draw pass needs for per-instance skinning.
-pub const I_SKIN_DRAW_MATS: u64 = 8363u64
+pub const I_SKIN_DRAW_MATS: u64 = 8345u64
 /// Edge size of the directional shadow map.
 pub const SHADOW_SIZE: u32 = 1024u32
 /// `sf` offset: environment intensity multiplier.

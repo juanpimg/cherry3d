@@ -35,7 +35,7 @@ const sideOf = n => Math.ceil(Math.sqrt(n));
 // bench-crowd's distance for grids, clamped so a single 1x1x1 object is framed
 // instead of putting the camera inside the mesh (the old MAE=0 bug).
 const camDist = n => Math.max(4.5, sideOf(n) * SPACING * 1.6);
-const I_CROWD_PHASE = 8296;
+const I_CROWD_PHASE = 8341;
 // Deterministic orbit used by the moving-camera rows; both engines read it.
 const camAt = (t, d) => {
   const yaw = YAW + 0.35 * Math.sin(t * 1.7);
@@ -975,7 +975,7 @@ async function skinningCase(backend, spec, count, synced) {
   cherry.app.crowd(count, 0);
   cherry.app.si()[I_CROWD_PHASE] = (!synced && count > 1) ? 1 : 0;
   cherry.work = () => {
-    const p = cherry.app.si()[8360];
+    const p = cherry.app.si()[8342];
     return { skeletons: p > 0 ? p : 1, instances: count };
   };
   const b = await threeBase(backend, count);

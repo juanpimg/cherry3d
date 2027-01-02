@@ -22,6 +22,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 tools/check-c3d.sh
+tools/check-runtime-constants.sh
 
 bad=0
 for f in $(tools/blood-sources.sh); do
