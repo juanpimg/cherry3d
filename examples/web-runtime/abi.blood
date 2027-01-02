@@ -67,6 +67,8 @@ pub const F_TARGET_Y: u64 = 7u64
 pub const F_TARGET_Z: u64 = 8u64
 /// Vertical field of view in radians.
 pub const F_FOV: u64 = 9u64
+/// World height of an orthographic view; 0 selects the perspective camera.
+pub const F_ORTHO_HEIGHT: u64 = 31u64
 /// Near plane.
 pub const F_NEAR: u64 = 10u64
 /// Far plane.
@@ -176,6 +178,14 @@ pub const I_GEOM_U16_BASE: u64 = 288u64
 pub const I_MESH_BASE: u64 = 320u64
 /// Per-mesh visibility flag.
 pub const I_MESH_VISIBLE_BASE: u64 = 576u64
+/// Per-mesh standard material word: 0 for a flat material, otherwise
+/// `PBR_STD | metalness << 16 | roughness << 8 | map` (unorm8 each; `map` is the
+/// 1-based image of the colour texture, 0 for none).
+pub const I_MESH_PBR_BASE: u64 = 832u64
+/// Marks a standard material in the mesh PBR word.
+pub const PBR_STD: u32 = 0x80000000u32
+/// Image bits of the mesh PBR word.
+pub const PBR_MAP_MASK: u32 = 255u32
 /// App scratch integers.
 pub const I_APP_BASE: u64 = 768u64
 /// Custom index scratch area.

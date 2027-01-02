@@ -150,7 +150,24 @@ fn emit_state_n(mut si: [u32], mut out: [u32], p: u64, limit: u64, blend: u32, d
 /// Writes the GL frame word count; on dropped commands, clears cached state.
 fn emit_end(mut si: [u32], mut out: [u32], p: u64) {
     out[CMD_WORDS] = p.to_u32()
-    if out[CMD_DROPPED] != 0u32 { invalidate_gl_cache(mut si) }
+    if out[CMD_DROPPED] == 0u32 { return }
+    // A geometry is flagged only once its upload is in the stream: keeping the
+    // flags lets large ones arrive over several frames instead of never.
+    let uploaded = 0u32
+    let short = 0u32
+    let g = 0u32
+    while g < MAX_GEOMETRIES {
+        uploaded |= si[I_GEOM_UPLOADED_BASE + g.to_u64()] << g
+        short |= si[I_GEOM_U16_BASE + g.to_u64()] << g
+        g += 1u32
+    }
+    invalidate_gl_cache(mut si)
+    g = 0u32
+    while g < MAX_GEOMETRIES {
+        si[I_GEOM_UPLOADED_BASE + g.to_u64()] = (uploaded >> g) & 1u32
+        si[I_GEOM_U16_BASE + g.to_u64()] = (short >> g) & 1u32
+        g += 1u32
+    }
 }
 
 /// Emits one classic draw (state, geometry, uniforms) and its draw record.
@@ -219,6 +236,25 @@ fn emit_state(mut si: [u32], mut out: [u32], p: u64, blend: u32, depth_write: u3
 }
 
 /// Minimal frame for the core variant: camera, frustum cull, sorting and the
+/// Projection of the camera in `sf`: perspective, or orthographic when a view
+/// height is set.
+fn camera_projection(sf: [f32], aspect: f32, near: f32, far: f32) -> math.Mat4 {
+    let h = sf[F_ORTHO_HEIGHT] * 0.5f32
+    if h > 0.0f32 {
+        return math.Mat4.orthographic_rh_zo(-h * aspect, h * aspect, -h, h, near, far)
+    }
+    math.Mat4.perspective_rh_zo(sf[F_FOV], aspect, near, far)
+}
+
+/// The point shading and depth sorting look from. An orthographic camera has
+/// parallel view rays, so its eye is pushed far back along the view axis.
+fn camera_eye(sf: [f32], position: math.Vec3, target: math.Vec3) -> math.Vec3 {
+    if sf[F_ORTHO_HEIGHT] > 0.0f32 {
+        return target.add(position.sub(target).scale(1000.0f32))
+    }
+    position
+}
+
 /// same GL command stream as the full runtime with all optional flags at 0.
 fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32],
                       mut db: [u8]) -> u32 {
@@ -228,11 +264,12 @@ fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32],
     let pose = cherry3d.controls.Orbit.pose(orbit_from_state(sf))
     let view = math.Mat4.look_at_rh(pose.position, pose.target,
         math.Vec3.new(0.0f32, 1.0f32, 0.0f32))
-    let proj = math.Mat4.perspective_rh_zo(sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    let proj = camera_projection(sf, sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
     let vp = math.Mat4.mul(proj, view)
-    sf[F_CAM_X] = pose.position.x
-    sf[F_CAM_Y] = pose.position.y
-    sf[F_CAM_Z] = pose.position.z
+    let eye = camera_eye(sf, pose.position, pose.target)
+    sf[F_CAM_X] = eye.x
+    sf[F_CAM_Y] = eye.y
+    sf[F_CAM_Z] = eye.z
     let frustum = cherry3d.render.Frustum.from_view_proj(vp)
     let opaques = Vec.new<DrawRec>()
     let trans = Vec.new<DrawRec>()

@@ -1,5 +1,26 @@
 # Changelog
 
+## No publicado · multitudes GLB en GPU real
+
+- **Corregido (WebGL2):** con GPU real, la multitud GLB con pose propia y luces,
+  sombras o GI daba error de enlace (precisión distinta del uniform `lights`
+  entre shaders) y no se dibujaba. SwiftShader no lo detectaba.
+- **Corregido (WebGL2):** con `post:{hdr:true}` y una luz puntual, crear el
+  destino HDR pisaba la textura de luces y cada dibujado daba error de GL.
+
+## No publicado · web más fácil para una IA
+
+- **Nuevo (`@cherry3d/web/api`):** `createScene(canvas, { objects, lights })`
+  describe la escena como datos; elige el runtime solo y encuadra la cámara.
+  Además `floor`, `light.shadows`, `app.get(nombre)`, `app.camera.fit()`,
+  `position.set()` y `camera.lookAt()`.
+- **Nuevo:** `app.inspect()` y el comando `cherry3d-check` dicen si la escena se
+  ve, con errores de consola y captura. Guía en `js/web/AI.md`.
+- **Cambio incompatible:** una opción desconocida o mal escrita ahora lanza un
+  error (antes se ignoraba).
+- **Cambio incompatible:** asignar `camera.target` gira la cámara sin moverla
+  (antes la desplazaba). `camera.position.x = …` ahora funciona.
+
 ## No publicado · multitudes GLB con luces
 
 - **Corregido (WebGPU):** la multitud GLB con pose propia por instancia no
@@ -10,6 +31,21 @@
 - **Nuevo (`@cherry3d/web/api`):** `updatePointLight(id, spec)` y
   `removePointLight(id)` mueven, cambian o quitan luces en vivo, como al mutar o
   retirar una luz de three.js.
+- **Nuevo (`@cherry3d/web/api`):** cámara ortográfica con
+  `camera.orthoHeight`, como `OrthographicCamera`. Sin `ssao` ni `dof`
+  (pendiente: three.js sí permite combinarlos).
+- **Corregido (WebGPU):** con sombras en cascada, las mallas podían dibujarse
+  con la posición de otra si alguna quedaba fuera de cámara o era transparente;
+  la pasada de sombras pisaba los datos de la pasada de color.
+- **Corregido (web):** una esfera con más de 1365 vértices (p. ej.
+  `[r, 48, 32]`) rompía el runtime; ahora llegan hasta 10000.
+- **Nuevo (`@cherry3d/web/api`):** texturas de color en cajas, esferas y planos:
+  `map: await app.texture(url)`, o `map: url` en `objects`. Orientación igual
+  que en three.js. Pendiente: geometría propia, instancias y mapas PBR.
+- **Nuevo (`@cherry3d/web/api`):** `roughness` y `metalness` en `app.mesh` y
+  `app.material`, como `MeshStandardMaterial`, con luces y sombras en WebGL2 y
+  WebGPU (`{ standard: true }` u otra opción del runtime completo). Pendiente:
+  instancias, texturas y reflejos de un mapa de entorno.
 
 ## No publicado · migración a Blood 0.0.30
 

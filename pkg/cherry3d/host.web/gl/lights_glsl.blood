@@ -6,7 +6,7 @@ namespace cherry3d.host.web.gl
 /// cone cosines+shadow slot), the remaining rows store the per-tile lists
 /// computed in Blood. `tpar` is (tiles_x, tiles_y, tile_px, light_count).
 pub const GLSL_WEB_LIGHTS_DECL: str = """
-uniform sampler2D lights;
+uniform highp sampler2D lights;
 uniform vec4 tpar;
 uniform vec3 cp;
 uniform highp sampler2D smap;

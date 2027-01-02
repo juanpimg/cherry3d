@@ -4,11 +4,14 @@
 // Offsets mirror examples/web-runtime/{abi,scene,geometry,post,gltf_abi,
 // lights_abi,crowd}.blood.
 import { mount } from './index.js';
+import { checkKeys, checkGeometry, checkMesh, checkInstances, reject, MESH_TRAPS } from './hints.js';
+import { expandFloor, sceneOptions, populate, frameBoxes } from './scene.js';
 
 const SF_LEN = 12288, SI_LEN = 16384, DF_LEN = 131072;
 const F_AMB_R = 13, F_LDIR_X = 16, F_LCOL_R = 19, F_CLEAR_R = 22;
 const F_MAT_BASE = 64, F_MESH_BASE = 192, F_GEOM_BASE = 2240, F_GEOM_STRIDE = 12;
 const F_CUSTOM_BASE = 2688, F_CUSTOM_CAP = 8192;
+const MAX_SPHERE_VERTICES = 10000;
 const F_POST_EXPOSURE = 56, F_ENV_INTENSITY = 29;
 const I_FRAME = 2, I_MESH_COUNT = 6, I_MAT_COUNT = 7, I_GEOM_COUNT = 8;
 const I_LAST_PICK = 16, I_PICK_SEQ = 17;
@@ -17,6 +20,8 @@ const I_GEOM_VERT_COUNT_BASE = 96, I_GEOM_INDEX_OFF_BASE = 128;
 const I_GEOM_INDEX_COUNT_BASE = 160, I_GEOM_KIND_BASE = 192;
 const I_GEOM_ARRAY_SLOT_BASE = 224, I_GEOM_INDEX_SLOT_BASE = 256, I_GEOM_U16_BASE = 288;
 const I_MESH_BASE = 320, I_MESH_VISIBLE_BASE = 576, I_APP_BASE = 768;
+// Per-mesh standard material word (`I_MESH_PBR_BASE` in abi.blood).
+const I_MESH_PBR_BASE = 832, PBR_STD = 0x80000000;
 const I_CUSTOM_IDX_BASE = 1024, I_CUSTOM_IDX_CAP = 6144;
 const I_GLTF_CLIP_COUNT = 8197, I_GLTF_CLIP = 8200;
 const I_POST_FLAGS = 8230, I_POST_TONEMAP = 8231;
@@ -27,6 +32,8 @@ const DF_LIGHT_STATE = 70000, LIGHT_STRIDE = 16;
 const MAX_MESHES = 128, MAX_GEOMETRIES = 32, MAX_MATERIALS = 4096, MAT_INLINE = 32;
 const MAX_CROWD = 65536;
 const POST_FLAGS = { hdr: 1, bloom: 2, ssao: 4, fxaa: 8, taa: 16, dof: 32, msaa: 64 };
+// ssao and dof rebuild view positions from a perspective depth buffer.
+const ORTHO_UNSUPPORTED_POST = POST_FLAGS.ssao | POST_FLAGS.dof;
 const TONEMAPS = { neutral: 0, aces: 1, agx: 2 };
 
 const view = (b, off, C, n) => new C(b.exports.memory.buffer, off, n);
@@ -82,25 +89,25 @@ function readVec3(v, d, name) {
       throw new Error(`cherry3d: ${name} must contain finite numbers`);
   return a;
 }
-function axisProxy(arr, onSet, name) {
-  return new Proxy(arr, {
-    get(t, p) {
-      if (p === 'x') return t[0];
-      if (p === 'y') return t[1];
-      if (p === 'z') return t[2];
-      return Reflect.get(t, p);
-    },
-    set(t, p, v) {
-      let i = p === 'x' ? 0 : p === 'y' ? 1 : p === 'z' ? 2
-        : typeof p === 'string' && /^[0-2]$/.test(p) ? Number(p) : -1;
-      if (i >= 0) {
-        if (typeof v !== 'number' || !Number.isFinite(v))
-          throw new Error(`cherry3d: ${name}[${i}] must be finite`);
-        t[i] = v; onSet(); return true;
-      }
-      return Reflect.set(t, p, v);
-    },
-  });
+// A real array (it clones and serializes) with live x/y/z, indices and set().
+function vecView(read, write, name) {
+  const out = [0, 0, 0];
+  const put = (i, v) => {
+    if (typeof v !== 'number' || !Number.isFinite(v))
+      throw new Error(`cherry3d: ${name}[${i}] must be finite`);
+    write(i, v);
+  };
+  for (let i = 0; i < 3; i++) {
+    const prop = { get: () => read()[i], set: v => put(i, v) };
+    Object.defineProperty(out, i, { ...prop, enumerable: true });
+    Object.defineProperty(out, 'xyz'[i], prop);
+  }
+  Object.defineProperty(out, 'set', { value: (x, y, z) => {
+    const a = readVec3(Array.isArray(x) || typeof x === 'object' ? x : [x, y, z], [0, 0, 0], name);
+    for (let i = 0; i < 3; i++) put(i, a[i]);
+    return out;
+  } });
+  return out;
 }
 
 function compose(sf, o, p, r, s) {
@@ -125,8 +132,15 @@ function compose(sf, o, p, r, s) {
 /** Creates a cherry3d scene on `canvas` with zero bundler configuration.
  *  By default the wasm and its workers are resolved next to this module. */
 export async function createScene(canvas, options = {}) {
+  if (!canvas || typeof canvas.getContext !== 'function')
+    throw new Error('cherry3d: createScene() needs a <canvas> element; document.getElementById() returned null or the wrong element');
+  checkKeys(options, 'createScene');
+  checkKeys(options.camera, 'camera.set');
+  checkKeys(options.light, 'light');
+  checkKeys(options.post, 'post');
+  options = sceneOptions(options);
   const full = options.backend === 'webgpu' || options.light || options.post
-    || options.crowd || options.onPick || options.pointLight || options.instances;
+    || options.crowd || options.onPick || options.pointLight || options.instances || options.standard;
   const variant = full ? 'web' : (options.gltf || options.env) ? 'gltf' : 'core';
   const wasmUrl = options.wasmUrl
     ? new URL(options.wasmUrl, location.href)
@@ -161,7 +175,11 @@ export async function createScene(canvas, options = {}) {
   const customAlloc = new Map();
   const geomRefs = new Uint32Array(MAX_GEOMETRIES);
   const matRefs = new Uint32Array(MAX_MATERIALS);
+  // PBR words of the standard materials; flat materials have no entry.
+  const matPbr = new Map();
+  const textures = new Set();
   const instanceHandles = new Set();
+  const meshes = new Set();
   let disposed = false;
   let staging = 0;
   const STAGING_WORDS = 16 * 1024;
@@ -169,7 +187,8 @@ export async function createScene(canvas, options = {}) {
     if (variant === 'web') return;
     const opt = what === 'post' ? '{ post: true }' : what === 'crowd' ? '{ crowd: true }'
       : what === 'pointLight' ? '{ pointLight: true } (or { light: true })'
-      : what === 'instances' ? '{ instances: true }' : '{ onPick: true }';
+      : what === 'instances' ? '{ instances: true }'
+      : what === 'standard materials' ? '{ standard: true }' : '{ onPick: true }';
     throw new Error(`cherry3d: ${what} requires the full runtime; pass ${opt} to createScene()`);
   };
 
@@ -254,6 +273,7 @@ export async function createScene(canvas, options = {}) {
   }
 
   function geometry(spec) {
+    checkGeometry(spec);
     return addGeometry(spec, true);
   }
 
@@ -308,6 +328,10 @@ export async function createScene(canvas, options = {}) {
       p = [s[0] ?? 1, s[1] ?? 16, s[2] ?? 12, 0];
       if (!(Number.isFinite(p[0]) && p[0] > 0) || !Number.isInteger(p[1]) || p[1] < 3
           || !Number.isInteger(p[2]) || p[2] < 2) throw new Error('cherry3d: invalid sphere');
+      // A larger sphere would not fit one frame's upload.
+      const vertices = (p[1] + 1) * (p[2] + 1);
+      if (vertices > MAX_SPHERE_VERTICES)
+        throw new Error(`cherry3d: sphere has too many segments (${vertices} vertices, max ${MAX_SPHERE_VERTICES})`);
       mn = [-p[0], -p[0], -p[0]]; mx = [p[0], p[0], p[0]];
       count = p[1] * (p[2] - 1) * 6;
       key = `s:${p[0]},${p[1]},${p[2]}`;
@@ -380,8 +404,66 @@ export async function createScene(canvas, options = {}) {
     return n;
   }
 
+  const isStandard = spec => spec !== null && typeof spec === 'object'
+    && (spec.roughness !== undefined || spec.metalness !== undefined || spec.map !== undefined);
+
+  // Validates `{ roughness, metalness }` and packs them for the runtime; the
+  // defaults are those of three.js `MeshStandardMaterial`.
+  function pbrWord(spec) {
+    if (!isStandard(spec)) return 0;
+    fullOnly('standard materials');
+    const unorm = (v, name) => {
+      if (typeof v !== 'number' || !(v >= 0 && v <= 1))
+        throw new Error(`cherry3d: ${name} must be a number from 0 to 1`);
+      return Math.round(v * 255);
+    };
+    const map = spec.map ?? 0;
+    if (spec.map !== undefined && !textures.has(map))
+      throw new Error('cherry3d: map must be an id returned by `await app.texture(url)`');
+    return (PBR_STD | unorm(spec.metalness ?? 0, 'metalness') << 16
+      | unorm(spec.roughness ?? 1, 'roughness') << 8 | map) >>> 0;
+  }
+
+  const textureUrls = new Map();
+
+  // Decodes a URL or image source to RGBA pixels the bridge uploads (sRGB).
+  async function loadTexture(source) {
+    const bitmap = await createImageBitmap(typeof source !== 'string' ? source
+      : await (await fetch(new URL(source, location.href))).blob().catch(() => {
+        throw new Error(`cherry3d: could not load texture ${source}`);
+      }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const pixels = canvas.getContext('2d', { willReadFrequently: true });
+    pixels.drawImage(bitmap, 0, 0);
+    const { data, width, height } = pixels.getImageData(0, 0, bitmap.width, bitmap.height);
+    bitmap.close();
+    const images = bridge.images;
+    if (images.length >= 255) throw new Error('cherry3d: texture limit (255 images) reached');
+    images.push({ width, height, data: new Uint8Array(data.buffer) });
+    textures.add(images.length);
+    return images.length;
+  }
+
+  /** Loads an image as a colour texture; the id goes in `map`. */
+  function texture(source) {
+    fullOnly('standard materials');
+    if (typeof source !== 'string') return loadTexture(source);
+    let id = textureUrls.get(source);
+    if (!id) {
+      textureUrls.set(source, id = loadTexture(source));
+      id.catch(() => textureUrls.delete(source));
+    }
+    return id;
+  }
+
   function material(color = [1, 1, 1, 1]) {
-    return addMaterial(color, true);
+    const spec = color !== null && typeof color === 'object' && !Array.isArray(color)
+      && (isStandard(color) || color.color !== undefined) ? color : null;
+    if (spec) checkKeys(spec, 'material');
+    const word = spec ? pbrWord(spec) : 0;
+    const id = addMaterial(spec ? spec.color ?? [1, 1, 1, 1] : color, true);
+    if (word) matPbr.set(id, word);
+    return id;
   }
 
   function addMaterial(color = [1, 1, 1, 1], explicit = false) {
@@ -394,6 +476,7 @@ export async function createScene(canvas, options = {}) {
     }
     matFreed.delete(n);
     matOwned.add(n);
+    matPbr.delete(n);
     if (explicit) matPinned.add(n); else matPinned.delete(n);
     matRefs[n] = 0;
     if (n < MAT_INLINE) {
@@ -408,13 +491,23 @@ export async function createScene(canvas, options = {}) {
   }
 
   function mesh(spec = {}) {
+    const floor = spec.floor !== undefined;
+    spec = expandFloor(spec);
+    checkMesh(spec);
     const candidate = freeMesh.length ? freeMesh[freeMesh.length - 1] : si()[I_MESH_COUNT];
     if (!freeMesh.length && candidate >= MAX_MESHES)
       throw new Error('cherry3d: mesh limit (128) reached; use app.instances() or app.crowd() for more objects');
     const gNum = typeof spec.geometry === 'number' ? checkGeom(spec.geometry) : null;
     const mNum = typeof spec.material === 'number' ? checkMat(spec.material) : null;
+    if (mNum !== null && isStandard(spec))
+      throw new Error('cherry3d: roughness and metalness belong to the material; pass them to app.material()');
+    const word = mNum !== null ? matPbr.get(mNum) ?? 0 : pbrWord(spec);
+    if (word & 255 && (spec.geometry?.custom || spec.custom
+        || (typeof spec.geometry === 'number' && si()[I_GEOM_KIND_BASE + spec.geometry] === 3)))
+      throw new Error('cherry3d: map is not supported on custom geometry yet; use box, sphere or plane');
     const g = gNum !== null ? gNum : addGeometry(spec.geometry ?? spec, false);
     const m = mNum !== null ? mNum : addMaterial(spec.color ?? [1, 1, 1, 1], false);
+    if (word) matPbr.set(m, word);
     const n = freeMesh.length ? freeMesh.pop() : candidate;
     geomRefs[g]++;
     matRefs[m]++;
@@ -422,6 +515,7 @@ export async function createScene(canvas, options = {}) {
     if (n >= i[I_MESH_COUNT]) i[I_MESH_COUNT] = n + 1;
     i[I_MESH_BASE + n * 2] = g;
     i[I_MESH_BASE + n * 2 + 1] = m;
+    i[I_MESH_PBR_BASE + n] = word;
     i[I_MESH_VISIBLE_BASE + n] = spec.visible === false ? 0 : 1;
     const o = F_MESH_BASE + n * 16;
     const state = {
@@ -434,9 +528,8 @@ export async function createScene(canvas, options = {}) {
       if (!alive) throw new Error(`cherry3d: mesh ${n} was disposed`);
     };
     const write = () => compose(sf(), o, state.position, state.rotation, state.scale);
-    const pos = axisProxy(state.position, write, 'mesh.position');
-    const rot = axisProxy(state.rotation, write, 'mesh.rotation');
-    const scl = axisProxy(state.scale, write, 'mesh.scale');
+    const vec = key => vecView(() => state[key], (k, v) => { check(); state[key][k] = v; write(); }, `mesh.${key}`);
+    const pos = vec('position'), rot = vec('rotation'), scl = vec('scale');
     const setMatrix = m16 => {
       if (!m16 || typeof m16.length !== 'number' || m16.length < 16)
         throw new Error('cherry3d: mesh.matrix needs 16 column-major numbers');
@@ -488,11 +581,15 @@ export async function createScene(canvas, options = {}) {
         if (!alive) return;
         alive = false;
         si()[I_MESH_VISIBLE_BASE + n] = 0;
+        meshes.delete(entry);
         freeMesh.push(n);
         if (--geomRefs[g] === 0) maybeFreeGeometry(g);
         if (--matRefs[m] === 0) maybeFreeMaterial(m);
       },
     };
+    reject(handle, MESH_TRAPS, 'mesh');
+    const entry = { handle, g, o, floor };
+    meshes.add(entry);
     if (spec.matrix) handle.matrix = spec.matrix;
     else write();
     return handle;
@@ -500,6 +597,9 @@ export async function createScene(canvas, options = {}) {
 
   function instances(spec = {}) {
     fullOnly('instances');
+    if (isStandard(spec) || (typeof spec.material === 'number' && matPbr.has(spec.material)))
+      throw new Error('cherry3d: instances() does not support roughness and metalness yet; use app.mesh()');
+    checkInstances(spec);
     const count = spec.count ?? 0;
     if (!Number.isInteger(count) || count < 0 || count > 1048576)
       throw new Error('cherry3d: instances count must be an integer 0..1048576');
@@ -604,6 +704,9 @@ export async function createScene(canvas, options = {}) {
   }
 
   function light(spec = {}) {
+    checkKeys(spec, 'light');
+    if (spec.shadows !== undefined && spec.cascades === undefined)
+      spec = { ...spec, cascades: spec.shadows ? 2 : 0 };
     if (variant === 'core' && (spec.cascades !== undefined || spec.envIntensity !== undefined))
       throw new Error('cherry3d: light cascades and envIntensity require the full runtime; pass { light: true } (or { light: { cascades: 2 } }) to createScene()');
     const f = sf(), i = si();
@@ -676,6 +779,7 @@ export async function createScene(canvas, options = {}) {
 
   function pointLight(spec = {}) {
     fullOnly('pointLight');
+    checkKeys(spec, 'pointLight');
     const i = si(), n = i[I_LIGHT_COUNT];
     if (n >= 256) throw new Error('cherry3d: light limit (256) reached');
     writeLight(n, spec, 'pointLight');
@@ -688,6 +792,7 @@ export async function createScene(canvas, options = {}) {
   /** Changes only the given fields of a light, like mutating a three.js light. */
   function updatePointLight(id, spec = {}) {
     fullOnly('pointLight');
+    checkKeys(spec, 'pointLight');
     const n = lightRow(id, 'updatePointLight');
     const d = df(), o = DF_LIGHT_STATE + n * LIGHT_STRIDE;
     const now = {
@@ -716,12 +821,17 @@ export async function createScene(canvas, options = {}) {
         + (typeof v === 'number' && Number.isFinite(v) && v > Math.PI ? ` (${v} degrees = ${(v * Math.PI / 180).toFixed(4)} rad)` : ''));
     return v;
   };
+  const eye = () => {
+    const f = sf(), d = f[5], cp = Math.cos(f[4]);
+    return [f[6] + d * cp * Math.sin(f[3]), f[7] + d * Math.sin(f[4]), f[8] + d * cp * Math.cos(f[3])];
+  };
+  const look = () => { const f = sf(); return [f[6], f[7], f[8]]; };
+  // Writable components: `camera.position.x = 5` used to change only a copy.
+  const cameraVec = (read, name) => vecView(read, (i, v) => {
+    const a = read(); a[i] = v; camera[name] = a;
+  }, `camera.${name}`);
   const camera = {
-    get position() {
-      const f = sf(), t = camera.target, d = f[5], cp = Math.cos(f[4]);
-      return [t[0] + d * cp * Math.sin(f[3]), t[1] + d * Math.sin(f[4]),
-        t[2] + d * cp * Math.cos(f[3])];
-    },
+    get position() { return cameraVec(eye, 'position'); },
     set position(p) {
       const a = readVec3(p, [0, 0, 0], 'camera.position');
       const f = sf(), t = camera.target;
@@ -731,13 +841,43 @@ export async function createScene(canvas, options = {}) {
       f[4] = Math.asin(Math.max(-1, Math.min(1, dy / d)));
       f[5] = d;
     },
-    get target() { const f = sf(); return [f[6], f[7], f[8]]; },
+    get target() { return cameraVec(look, 'target'); },
+    /** Moves the camera so that everything is in view. */
+    fit(options = {}) {
+      checkKeys(options, 'camera.fit');
+      const width = canvas.clientWidth || canvas.width, height = canvas.clientHeight || canvas.height;
+      const frame = frameBoxes(boxes(), { fov: this.fov, aspect: width / height, target: options.target });
+      if (!frame) return;
+      if (this.orthoHeight > 0) this.orthoHeight = 2 * frame.radius * Math.max(1, height / width);
+      // Depth range for the size of the scene, from millimetres to kilometres.
+      const { distance, radius } = frame;
+      this.set({ near: distance > 100 ? distance / 1000 : Math.min(0.1, distance / 10),
+        far: Math.max(100, distance + 2 * radius) });
+      this.target = frame.target;
+      this.position = frame.position;
+    },
+    lookAt(x, y, z) {
+      this.target = typeof x === 'number' ? [x, y, z] : x;
+    },
     set target(t) {
       const a = readVec3(t, [0, 0, 0], 'camera.target');
+      // The state is an orbit around the target: keep the camera where it is,
+      // as three.js lookAt does.
+      const from = eye();
       const f = sf(); f[6] = a[0]; f[7] = a[1]; f[8] = a[2];
+      this.position = from;
     },
     get fov() { return sf()[9]; },
     set fov(v) { sf()[9] = checkFov(v); },
+    /** World height of an orthographic view; 0 is the perspective camera. */
+    get orthoHeight() { return sf()[31]; },
+    set orthoHeight(v) {
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0)
+        throw new Error('cherry3d: camera.orthoHeight must be a finite number >= 0 (0 = perspective)');
+      if (v > 0 && (si()[I_POST_FLAGS] & ORTHO_UNSUPPORTED_POST))
+        throw new Error('cherry3d: ssao and dof need a perspective camera; disable them first');
+      sf()[31] = v;
+    },
     get near() { return sf()[10]; },
     set near(v) {
       if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0 || v >= sf()[11])
@@ -751,6 +891,7 @@ export async function createScene(canvas, options = {}) {
       sf()[11] = v;
     },
     set(spec) {
+      checkKeys(spec, 'camera.set');
       const f = sf();
       let near = f[10], far = f[11];
       if (spec.fov !== undefined) f[9] = checkFov(spec.fov);
@@ -766,10 +907,22 @@ export async function createScene(canvas, options = {}) {
       }
       if (near >= far) throw new Error(`cherry3d: camera.near (${near}) must be less than far (${far})`);
       f[10] = near; f[11] = far;
+      if (spec.orthoHeight !== undefined) this.orthoHeight = spec.orthoHeight;
       if (spec.target) this.target = spec.target;
       if (spec.position) this.position = spec.position;
     },
   };
+
+  let declared = { named: new Map(), groups: [], floors: new Set(), pickNames: new Map() };
+  const bounds = g => {
+    const f = sf(), b = F_GEOM_BASE + g * F_GEOM_STRIDE;
+    return { min: f.slice(b + 4, b + 7), max: f.slice(b + 7, b + 10) };
+  };
+  const boxes = () => [
+    ...[...meshes].filter(m => m.handle.visible)
+      .map(({ g, o, floor }) => ({ ...bounds(g), matrices: sf().slice(o, o + 16), floor })),
+    ...declared.groups.map(({ handle, matrices }) => ({ ...bounds(handle.geometry), matrices })),
+  ];
 
   let resizeObserver = null;
   if (typeof ResizeObserver !== 'undefined') {
@@ -777,7 +930,7 @@ export async function createScene(canvas, options = {}) {
     resizeObserver.observe(canvas);
   }
   let raf = 0, lastSeq = si()[I_PICK_SEQ], shiftSeq = si()[I_STORE_SHIFT_SEQ];
-  let animate = options.animate, onPick = options.onPick;
+  let animate = options.animate, onPick = typeof options.onPick === 'function' ? options.onPick : undefined;
   function pollShift() {
     const i = si(), seq = i[I_STORE_SHIFT_SEQ];
     if (seq === shiftSeq) return;
@@ -790,7 +943,8 @@ export async function createScene(canvas, options = {}) {
     const i = si(), seq = i[I_PICK_SEQ];
     if (seq !== lastSeq) {
       lastSeq = seq;
-      if (onPick) onPick(i[I_LAST_PICK] === 0xFFFFFFFF ? null : i[I_LAST_PICK]);
+      const id = i[I_LAST_PICK] === 0xFFFFFFFF ? null : i[I_LAST_PICK];
+      if (onPick) onPick(id, declared.pickNames.get(id));
     }
   }
   function checkAlive() {
@@ -799,7 +953,7 @@ export async function createScene(canvas, options = {}) {
   const app = {
     bridge,
     sf, si, df,
-    geometry, material, mesh, instances, disposeGeometry, disposeMaterial, light, pointLight, updatePointLight,
+    geometry, texture, material, mesh, instances, disposeGeometry, disposeMaterial, light, pointLight, updatePointLight,
     removePointLight, camera,
     crowd(count, flags = 0) {
       fullOnly('crowd');
@@ -824,10 +978,13 @@ export async function createScene(canvas, options = {}) {
     set onPick(fn) { fullOnly('onPick'); onPick = fn; },
     set post(o) {
       fullOnly('post');
+      checkKeys(o, 'post');
       const f = sf(), i = si();
       let flags = i[I_POST_FLAGS];
       for (const [k, bit] of Object.entries(POST_FLAGS))
         if (o[k] !== undefined) flags = o[k] ? (flags | bit) : (flags & ~bit);
+      if (f[31] > 0 && (flags & ORTHO_UNSUPPORTED_POST))
+        throw new Error('cherry3d: ssao and dof need a perspective camera');
       i[I_POST_FLAGS] = flags;
       if (o.tonemap !== undefined)
         i[I_POST_TONEMAP] = typeof o.tonemap === 'number' ? o.tonemap : TONEMAPS[o.tonemap] ?? 0;
@@ -866,11 +1023,43 @@ export async function createScene(canvas, options = {}) {
       bridge.dispose();
     },
     whenReady: () => bridge.whenReady?.() ?? Promise.resolve(),
+    /** The mesh, instances or light id of the object named `name`. */
+    get(name) {
+      if (!declared.named.has(name))
+        throw new Error(`cherry3d: no object named "${name}"; names: ${[...declared.named.keys()].join(', ') || 'none'}`);
+      return declared.named.get(name);
+    },
+    async inspect() {
+      checkAlive();
+      const { inspectScene } = await import('./check.js');
+      return inspectScene(app, {
+        canvas,
+        time: () => sf()[0],
+        // Post-processing tone maps the background, so its byte value is only
+        // known without it.
+        clearBytes: () => (si()[I_POST_FLAGS] ? null
+          : [0, 1, 2].map(k => Math.round(255 * Math.min(1, Math.max(0, sf()[F_CLEAR_R + k]))))),
+        meshes: () => [...meshes].map(({ handle, g, o }) => ({ id: handle.id,
+          name: declared.pickNames.get(handle.id), visible: handle.visible,
+          matrix: sf().slice(o, o + 16), ...bounds(g) })),
+        instanceCount: () => [...instanceHandles].reduce((n, h) => n + h.count, 0),
+      });
+    },
   };
+  const NO_ADD = 'app.mesh() and app.pointLight() already add to the scene';
+  reject(app, { add: NO_ADD, scene: NO_ADD, renderer: 'app renders by itself', render: 'app renders by itself; use app.animate' }, 'app', true);
   if (options.camera) camera.set(options.camera);
   if (options.light) light(options.light);
   if (options.post) app.post = options.post;
-  if (options.crowd) app.crowd(options.crowd.count ?? options.crowd, options.crowd.flags ?? 0);
+  // Not enumerable: a canvas that is serialized must not drag the app along.
+  Object.defineProperty(canvas, 'cherry3dApp', { value: app, configurable: true });
+  if (options.crowd && options.crowd !== true) app.crowd(options.crowd.count ?? options.crowd, options.crowd.flags ?? 0);
+  if (options.objects?.some(o => typeof o.map === 'string'))
+    options = { ...options, objects: await Promise.all(options.objects.map(async o =>
+      typeof o.map === 'string' ? { ...o, map: await app.texture(o.map) } : o)) };
+  declared = populate(app, options, compose);
+  if (options.objects && !options.camera?.position)
+    camera.fit(options.camera?.target ? { target: options.camera.target } : {});
   if (options.autoStart !== false) app.resume();
   return app;
 }

@@ -63,6 +63,8 @@ const F_TARGET_Y: u64 = 7u64
 const F_TARGET_Z: u64 = 8u64
 /// Vertical field of view in radians.
 const F_FOV: u64 = 9u64
+/// World height of an orthographic view; 0 selects the perspective camera.
+const F_ORTHO_HEIGHT: u64 = 31u64
 /// Near plane.
 const F_NEAR: u64 = 10u64
 /// Far plane.

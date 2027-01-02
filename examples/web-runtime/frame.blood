@@ -13,6 +13,8 @@ struct DrawRec {
     blend: u32
     depth: f32
     index_count: u32
+    /// `I_MESH_PBR_BASE` word of the mesh.
+    pbr: u32
 }
 
 /// End of the command stream: `OUT_DRAWS` while draw records share the buffer.
@@ -68,7 +70,7 @@ fn write_draw_record(mut out: [u32], index: u64, d: DrawRec) {
     let c = 0u64
     while c < 4u64 { out[o + 25u64 + c] = std.f32.to_bits(d.color[c]); c += 1u64 }
     out[o + 29u64] = d.mesh_id
-    out[o + 30u64] = d.blend
+    out[o + 30u64] = d.blend | (d.pbr & ~PBR_MAP_MASK)
     out[o + 31u64] = d.geom_id
 }
 
@@ -150,13 +152,51 @@ fn emit_state_n(mut si: [u32], mut out: [u32], p: u64, limit: u64, blend: u32, d
 /// Writes the GL frame word count; on dropped commands, clears cached state.
 fn emit_end(mut si: [u32], mut out: [u32], p: u64) {
     out[CMD_WORDS] = p.to_u32()
-    if out[CMD_DROPPED] != 0u32 { invalidate_gl_cache(mut si) }
+    if out[CMD_DROPPED] == 0u32 { return }
+    // A geometry is flagged only once its upload is in the stream: keeping the
+    // flags lets large ones arrive over several frames instead of never.
+    let uploaded = 0u32
+    let short = 0u32
+    let g = 0u32
+    while g < MAX_GEOMETRIES {
+        uploaded |= si[I_GEOM_UPLOADED_BASE + g.to_u64()] << g
+        short |= si[I_GEOM_U16_BASE + g.to_u64()] << g
+        g += 1u32
+    }
+    invalidate_gl_cache(mut si)
+    g = 0u32
+    while g < MAX_GEOMETRIES {
+        si[I_GEOM_UPLOADED_BASE + g.to_u64()] = (uploaded >> g) & 1u32
+        si[I_GEOM_U16_BASE + g.to_u64()] = (short >> g) & 1u32
+        g += 1u32
+    }
 }
 
 /// Emits one classic draw (state, geometry, uniforms) and its draw record.
 fn emit_classic(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, d: DrawRec,
                 k: u64) -> u64 {
     let cur = emit_state(mut si, mut out, p, d.blend, if d.blend == 0u32 { 1u32 } else { 0u32 })
+    if d.pbr != 0u32 {
+        let image = d.pbr & PBR_MAP_MASK
+        let prog = if image != 0u32 { P_MAP } else { P_STD }
+        if si[I_GL_PROGRAM] != prog {
+            si[I_GL_PROGRAM] = prog
+            cur = emit_cmd(mut out, cur, OP_PROGRAM, prog, 0u32, 0u32, 0u32)
+        }
+        if image != 0u32 {
+            cur = emit_texture_bind(mut out, cur, 0u32, image, 1u32, 0u32)
+            cur = emit_vec4(mut out, cur, U_ALPHA_PARAMS, map_shape(sf, si, d.geom_id))
+        }
+        cur = emit_vec4(mut out, cur, U_PBR_PARAMS, [
+            ((d.pbr >> 16u32) & 255u32).to_f32() / 255.0f32,
+            ((d.pbr >> 8u32) & 255u32).to_f32() / 255.0f32,
+            if post_active(si) { 1.0f32 } else { 0.0f32 }, 0.0f32,
+        ])
+    } else if si[I_GL_PROGRAM] == P_STD || si[I_GL_PROGRAM] == P_MAP {
+        let prog0 = simple_program(si)
+        si[I_GL_PROGRAM] = prog0
+        cur = emit_cmd(mut out, cur, OP_PROGRAM, prog0, 0u32, 0u32, 0u32)
+    }
     cur = emit_upload(mut sf, mut si, mut out, cur, d.geom_id)
     let key = si[I_GEOM_ARRAY_SLOT_BASE + d.geom_id.to_u64()] * 64u32
         + si[I_GEOM_INDEX_SLOT_BASE + d.geom_id.to_u64()]
@@ -177,6 +217,48 @@ fn emit_classic(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, d: DrawRec
     cur
 }
 
+/// Program of the flat-colour meshes of this frame.
+fn simple_program(si: [u32]) -> u32 {
+    if si[I_LIGHT_COUNT] != 0u32 || si[I_LIGHT_CASCADES] != 0u32 { P_SIMPLE_LIT }
+    else if post_active(si) { P_SIMPLE } else { 0u32 }
+}
+
+/// Shape of geometry `geom` for the texture coordinates of the map shader:
+/// kind and size (box: width, height, depth; plane: width, height).
+fn map_shape(sf: [f32], si: [u32], geom: u32) -> [f32; 4] {
+    let f = F_GEOM_BASE + geom.to_u64() * F_GEOM_STRIDE
+    [si[I_GEOM_KIND_BASE + geom.to_u64()].to_f32(), sf[f], sf[f + 1u64], sf[f + 2u64]]
+}
+
+/// Defines a standard material program on first use and sets the uniforms
+/// that hold for the whole frame; each draw then only selects it.
+fn std_prepare(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, vp: math.Mat4,
+               eye: math.Vec3, prog: u32) -> u64 {
+    let cur = p
+    if prog == P_STD && si[I_STD_PROG_READY] == 0u32 {
+        cur = emit_program_def(mut out, cur, P_STD, si[I_LIGHT_VS_OFF], si[I_LIGHT_VS_LEN],
+            si[I_STD_FS_OFF], si[I_STD_FS_LEN])
+        si[I_STD_PROG_READY] = 1u32
+    }
+    if prog == P_MAP && si[I_MAP_PROG_READY] == 0u32 {
+        cur = emit_program_def(mut out, cur, P_MAP, si[I_MAP_VS_OFF], si[I_MAP_VS_LEN],
+            si[I_MAP_FS_OFF], si[I_MAP_FS_LEN])
+        si[I_MAP_PROG_READY] = 1u32
+    }
+    si[I_GL_PROGRAM] = prog
+    cur = emit_cmd(mut out, cur, OP_PROGRAM, prog, 0u32, 0u32, 0u32)
+    cur = store_lights(mut out, cur, sf, vp)
+    cur = store_vec3(mut out, cur, U_CAMERA_POS, [eye.x, eye.y, eye.z, 0.0f32])
+    // Written even without lights: the program keeps its uniforms.
+    cur = emit_vec4(mut out, cur, U_LIGHT_TILE_PARAMS, [
+        si[I_LIGHT_TILE_X].to_f32(), si[I_LIGHT_TILE_Y].to_f32(),
+        si[I_LIGHT_TILE_PX].to_f32(), si[I_LIGHT_COUNT].to_f32(),
+    ])
+    si[I_LIGHT_PROG] = u32.MAX
+    si[I_LIGHT_SHADOW_PROG] = u32.MAX
+    lights_shadow_uniforms(mut si, mut out, cur, prog)
+}
+
 /// The world ray of the last click, from the near plane.
 fn click_ray(sf: [f32], si: [u32], vp: math.Mat4) -> math.Ray {
     let cx = std.f32.from_bits(si[I_APP_BASE + 24u64])
@@ -191,6 +273,25 @@ fn click_ray(sf: [f32], si: [u32], vp: math.Mat4) -> math.Ray {
     math.Ray.new(near_p, far_p.sub(near_p).normalize_or_zero())
 }
 
+/// Projection of the camera in `sf`: perspective, or orthographic when a view
+/// height is set.
+fn camera_projection(sf: [f32], aspect: f32, near: f32, far: f32) -> math.Mat4 {
+    let h = sf[F_ORTHO_HEIGHT] * 0.5f32
+    if h > 0.0f32 {
+        return math.Mat4.orthographic_rh_zo(-h * aspect, h * aspect, -h, h, near, far)
+    }
+    math.Mat4.perspective_rh_zo(sf[F_FOV], aspect, near, far)
+}
+
+/// The point shading and depth sorting look from. An orthographic camera has
+/// parallel view rays, so its eye is pushed far back along the view axis.
+fn camera_eye(sf: [f32], position: math.Vec3, target: math.Vec3) -> math.Vec3 {
+    if sf[F_ORTHO_HEIGHT] > 0.0f32 {
+        return target.add(position.sub(target).scale(1000.0f32))
+    }
+    position
+}
+
 /// Builds the frame command stream and draw records; returns the draw count.
 pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32],
                       mut db: [u8]) -> u32 {
@@ -201,13 +302,14 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
     lod_ensure(mut sf, mut si)
     lod_select(mut sf, mut si, pose.position)
     let view = math.Mat4.look_at_rh(pose.position, pose.target, math.Vec3.new(0.0f32, 1.0f32, 0.0f32))
-    let proj = math.Mat4.perspective_rh_zo(sf[F_FOV], sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
+    let proj = camera_projection(sf, sf[F_ASPECT], sf[F_NEAR], sf[F_FAR])
     let vp = math.Mat4.mul(proj, view)
     let proj_post = post_jitter_projection(proj, si)
     let vp_post = math.Mat4.mul(proj_post, view)
-    sf[F_CAM_X] = pose.position.x
-    sf[F_CAM_Y] = pose.position.y
-    sf[F_CAM_Z] = pose.position.z
+    let eye = camera_eye(sf, pose.position, pose.target)
+    sf[F_CAM_X] = eye.x
+    sf[F_CAM_Y] = eye.y
+    sf[F_CAM_Z] = eye.z
     // Resolved once the store is up to date; a declined frame leaves it pending.
     let click: Option<math.Ray> = .None
     let webgpu = si[I_BACKEND] == BACKEND_WEBGPU
@@ -274,6 +376,7 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
                     blend,
                     depth: -vp_pos.z,
                     index_count: lod_index_count(si, geom),
+                    pbr: si[I_MESH_PBR_BASE + i.to_u64()],
                 }
                 if blend == 0u32 { opaques.push(rec) } else { trans.push(rec) }
             }
@@ -369,7 +472,7 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
     }
     if webgpu {
         return wgpu_emit_meshes(mut sf, mut si, mut out, mut db, opaques, trans, vp_post,
-            proj_post, vp, view, plan, shadow_casters.view_of())
+            proj_post, vp, view, eye, plan, shadow_casters.view_of())
     }
     let p = if si[I_LIGHT_FLAGS] != 0u32 {
         lights_shadow_simple_with(mut sf, mut si, mut out, p, si[I_LIGHT_FLAGS],
@@ -442,8 +545,21 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
     if si[I_LIGHT_FLAGS] != 0u32 {
         cur = emit_cmd(mut out, cur, OP_BIND_SHADOW_TEX, 8u32, 0u32, 0u32, 0u32)
     }
-    let prog0 = if si[I_LIGHT_COUNT] != 0u32 || si[I_LIGHT_CASCADES] != 0u32 { P_SIMPLE_LIT }
-        else if post_on { P_SIMPLE } else { 0u32 }
+    let has_std = false
+    let has_map = false
+    for d in opaques {
+        if d.pbr != 0u32 {
+            if (d.pbr & PBR_MAP_MASK) != 0u32 { has_map = true } else { has_std = true }
+        }
+    }
+    for d in trans {
+        if d.pbr != 0u32 {
+            if (d.pbr & PBR_MAP_MASK) != 0u32 { has_map = true } else { has_std = true }
+        }
+    }
+    if has_std { cur = std_prepare(mut sf, mut si, mut out, cur, vp_post, eye, P_STD) }
+    if has_map { cur = std_prepare(mut sf, mut si, mut out, cur, vp_post, eye, P_MAP) }
+    let prog0 = simple_program(si)
     if si[I_GL_PROGRAM] != prog0 {
         si[I_GL_PROGRAM] = prog0
         cur = emit_cmd_n(mut out, cur, cmd_cap(out), OP_PROGRAM, prog0, 0u32, 0u32, 0u32)

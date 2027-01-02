@@ -154,6 +154,13 @@ pub const WG_STATE_TILED: u32 = 128u32
 /// material variant bits (which reach bit 24) so the lit shader can drop the
 /// lookup otherwise.
 pub const WG_STATE_PSHADOW: u32 = 33554432u32
+/// Pipeline state bit: standard (metallic-roughness) material of a mesh.
+const WG_STATE_STD: u32 = 67108864u32
+/// Pipeline state bit: the standard material samples a colour texture.
+const WG_STATE_MAP: u32 = 134217728u32
+/// Binds the texture and shape of a textured run: image | kind << 16, then the
+/// three sizes as float bits.
+const WG_MESH_TEX: u32 = 87u32
 /// Bit offset of the material variant flags inside the pipeline state.
 pub const WG_VARIANT_SHIFT: u32 = 8u32
 
@@ -240,6 +247,8 @@ struct WgRun {
     slot: u32
     first: u32
     count: u32
+    /// Colour texture image of textured runs, 0 otherwise.
+    map: u32
 }
 
 fn wg_mix(h: u32, v: u32) -> u32 { (h ^ v).wrapping_mul(16777619u32) }
@@ -279,15 +288,17 @@ fn wg_state(si: [u32], blend: u32) -> u32 {
 
 /// Appends classic record `k`, extending the previous run when it can.
 fn wg_push_classic(si: [u32], mut runs: Vec<WgRun>, d: DrawRec, k: u64) {
-    let state = wg_state(si, d.blend)
+    let state = wg_state(si, d.blend) | (if d.pbr != 0u32 { WG_STATE_STD } else { 0u32 })
+        | (if (d.pbr & PBR_MAP_MASK) != 0u32 { WG_STATE_MAP } else { 0u32 })
     let last = runs.len()
     if last > 0u64 && runs[last - 1u64].layout == 0u32 && runs[last - 1u64].geom == d.geom_id
-        && runs[last - 1u64].state == state
+        && runs[last - 1u64].state == state && runs[last - 1u64].map == (d.pbr & PBR_MAP_MASK)
         && runs[last - 1u64].first + runs[last - 1u64].count == k.to_u32() {
         runs[last - 1u64].count += 1u32
     } else {
         runs.push(WgRun {
             state, geom: d.geom_id, layout: 0u32, slot: 0u32, first: k.to_u32(), count: 1u32,
+            map: d.pbr & PBR_MAP_MASK,
         })
     }
 }
@@ -324,7 +335,7 @@ fn wg_store_runs(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, made: Sto
                 batch.count.to_u64() * STORE_RECORD)
         }
         runs.push(WgRun {
-            state: opaque, geom: batch.geom, layout: 1u32, slot, first: 0u32, count: batch.count,
+            state: opaque, geom: batch.geom, layout: 1u32, slot, first: 0u32, count: batch.count, map: 0u32,
         })
     }
     // Order sensitive runs are contiguous in `db`: one buffer holds them all.
@@ -335,7 +346,7 @@ fn wg_store_runs(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, made: Sto
             cur = wg_geometry(mut sf, mut si, mut out, cur, batch.geom)
             runs.push(WgRun {
                 state: opaque, geom: batch.geom, layout: 1u32, slot: STORE_SLOT_TIED,
-                first: ((batch.off - base) / STORE_RECORD).to_u32(), count: batch.count,
+                first: ((batch.off - base) / STORE_RECORD).to_u32(), count: batch.count, map: 0u32,
             })
             end = batch.off + batch.count.to_u64() * STORE_RECORD
         }
@@ -358,7 +369,7 @@ fn wg_store_runs(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, made: Sto
                     runs.push(WgRun {
                         state: wg_state(si, 1u32), geom: batch.geom, layout: 1u32,
                         slot: STORE_SLOT_GLASS,
-                        first: ((batch.off - base) / STORE_RECORD).to_u32(), count: batch.count,
+                        first: ((batch.off - base) / STORE_RECORD).to_u32(), count: batch.count, map: 0u32,
                     })
                     end = batch.off + batch.count.to_u64() * STORE_RECORD
                 }
@@ -384,7 +395,7 @@ fn wg_store_runs(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, made: Sto
                     }
                     runs.push(WgRun {
                         state: wg_state(si, 1u32), geom: batch.geom, layout: 1u32, slot,
-                        first: 0u32, count: batch.count,
+                        first: 0u32, count: batch.count, map: 0u32,
                     })
                     run += 1u64
                 }
@@ -400,7 +411,7 @@ fn wg_store_runs(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, made: Sto
 /// re-recorded only when the draw list changes.
 fn wgpu_emit_meshes(mut sf: [f32], mut si: [u32], mut out: [u32], mut db: [u8],
                     opaques: Vec<DrawRec>, trans: Vec<DrawRec>, vp: math.Mat4,
-                    proj: math.Mat4, vp_plain: math.Mat4, view: math.Mat4,
+                    proj: math.Mat4, vp_plain: math.Mat4, view: math.Mat4, eye: math.Vec3,
                     plan: Option<StorePlan>, casters: [ShadowCaster]) -> u32 {
     let total = opaques.len() + trans.len()
     out[0u64] = CMD_MAGIC
@@ -461,12 +472,13 @@ fn wgpu_emit_meshes(mut sf: [f32], mut si: [u32], mut out: [u32], mut db: [u8],
     for r in runs {
         signature = wg_mix(wg_mix(wg_mix(signature, r.state), r.geom), r.layout)
         signature = wg_mix(wg_mix(wg_mix(signature, r.slot), r.first), r.count)
+        signature = wg_mix(signature, r.map)
     }
     signature = signature | 1u32
     let lit_scene = si[I_LIGHT_COUNT] != 0u32 || si[I_LIGHT_FLAGS] != 0u32
     if lit_scene {
         p = wg_lights_upload(mut out, p, si)
-        p = wg_lit_shadows_simple_with(mut sf, mut si, mut out, p, si[I_LIGHT_FLAGS], casters)
+        p = wg_lit_shadows_simple_with(mut sf, mut si, mut out, p, si[I_LIGHT_FLAGS], casters, total)
     }
     let ld = math.Vec3.new(sf[F_LDIR_X], sf[F_LDIR_Y], sf[F_LDIR_Z]).normalize_or_zero()
     let frame_start = p
@@ -483,7 +495,7 @@ fn wgpu_emit_meshes(mut sf: [f32], mut si: [u32], mut out: [u32], mut db: [u8],
     p = emit_floats(mut out, p, wg_m4(view))
     p = emit_floats(mut out, p, wg_tpar(si))
     p = emit_floats(mut out, p, wg_screen(si))
-    p = emit_floats(mut out, p, [sf[F_POST_SSR_ROUGH], 0.0f32, 0.0f32, 0.0f32])
+    p = emit_floats(mut out, p, [sf[F_POST_SSR_ROUGH], eye.x, eye.y, eye.z])
     p = wg_frame_cache(mut si, out, frame_start, p, WG_FRAME_WORDS)
     if !gpu_draw {
         p = emit_cmd(mut out, p, WG_RECORDS, OUT_DRAWS.to_u32(), total.to_u32(), 0u32, 0u32)
@@ -493,6 +505,8 @@ fn wgpu_emit_meshes(mut sf: [f32], mut si: [u32], mut out: [u32], mut db: [u8],
             let layout = u32.MAX
             let geom = u32.MAX
             let slot = u32.MAX
+            let map = 0u32
+            let map_geom = u32.MAX
             for r in runs {
                 let wg_state_bits = if post_on { r.state | WG_STATE_LINEAR } else { r.state }
                 if wg_state_bits != state || r.layout != layout {
@@ -506,6 +520,14 @@ fn wgpu_emit_meshes(mut sf: [f32], mut si: [u32], mut out: [u32], mut db: [u8],
                     let g = geom.to_u64()
                     p = emit_cmd(mut out, p, WG_BIND, si[I_GEOM_ARRAY_SLOT_BASE + g],
                         si[I_GEOM_INDEX_SLOT_BASE + g], r.slot, r.layout)
+                }
+                if r.map != 0u32 && (r.map != map || r.geom != map_geom) {
+                    map = r.map
+                    map_geom = r.geom
+                    let shape = map_shape(sf, si, r.geom)
+                    p = emit_cmd(mut out, p, WG_MESH_TEX,
+                        map | (shape[0u64].to_u32() << 16u32), std.f32.to_bits(shape[1u64]),
+                        std.f32.to_bits(shape[2u64]), std.f32.to_bits(shape[3u64]))
                 }
                 p = emit_cmd(mut out, p, WG_DRAW, lod_index_count(si, r.geom),
                     r.count, r.first, 0u32)
