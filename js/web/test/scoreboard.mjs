@@ -126,17 +126,29 @@ const CASES = [
   { id: 'materials_many', label: '64 materiales distintos', kind: 'frame', animated: false,
     cause: 'MAX_MATERIALS=32 en el estado del runtime web', fixFile: 'examples/web-runtime/abi.blood, js/web/api.js' },
   { id: 'transparent', label: '400 transparentes ordenadas', kind: 'frame', animated: false,
-    cause: 'orden de mezcla y profundidad de lotes transparentes', fixFile: 'examples/web-runtime/store_frame.blood' },
+    cause: 'orden de mezcla y profundidad de lotes transparentes; three BatchedMesh con sortObjects', fixFile: 'examples/web-runtime/store_frame.blood' },
+  { id: 'transparent_4000', label: '4 000 transparentes ordenadas', kind: 'frame', animated: false, heavy: true,
+    cause: 'orden de mezcla y profundidad de lotes transparentes; three BatchedMesh con sortObjects', fixFile: 'examples/web-runtime/store_frame.blood' },
+  { id: 'transparent_cam', label: '400 transparentes con cámara en movimiento', kind: 'frame', animated: true,
+    cause: 'orden de mezcla y profundidad de lotes transparentes al moverse la cámara', fixFile: 'examples/web-runtime/store_frame.blood' },
+  { id: 'transparent_4000_cam', label: '4 000 transparentes con cámara en movimiento', kind: 'frame', animated: true, heavy: true,
+    cause: 'orden de mezcla y profundidad de lotes transparentes al moverse la cámara', fixFile: 'examples/web-runtime/store_frame.blood' },
   { id: 'skinning_1', label: 'skinning 1 personaje', kind: 'frame', animated: true,
     cause: 'coste del vertex shader de paletas de huesos', fixFile: 'pkg/cherry3d/host.web/gl/pbr.blood' },
-  { id: 'skinning_50', label: 'skinning 50 personajes', kind: 'frame', animated: true, heavy: true,
-    cause: 'crowd_gltf replica draws sin paletas de huesos por instancia', fixFile: 'examples/web-runtime/crowd.blood, gltf_anim.blood' },
-  { id: 'skinning_200', label: 'skinning 200 personajes', kind: 'frame', animated: true, heavy: true,
-    cause: 'crowd_gltf replica draws sin paletas de huesos por instancia', fixFile: 'examples/web-runtime/crowd.blood, gltf_anim.blood' },
+  { id: 'skinning_50', label: 'skinning 50 personajes (poses distintas)', kind: 'frame', animated: true, heavy: true,
+    cause: 'crowd_gltf replica draws compartiendo un esqueleto/paleta', fixFile: 'examples/web-runtime/crowd.blood, gltf_anim.blood' },
+  { id: 'skinning_200', label: 'skinning 200 personajes (poses distintas)', kind: 'frame', animated: true, heavy: true,
+    cause: 'crowd_gltf replica draws compartiendo un esqueleto/paleta', fixFile: 'examples/web-runtime/crowd.blood, gltf_anim.blood' },
+  { id: 'skinning_synced_50', label: 'multitud sincronizada 50 personajes (mismo esqueleto)', kind: 'frame', animated: true, heavy: true,
+    cause: 'comparación aparte con un solo esqueleto compartido en ambos motores', fixFile: 'examples/web-runtime/crowd.blood' },
+  { id: 'skinning_synced_200', label: 'multitud sincronizada 200 personajes (mismo esqueleto)', kind: 'frame', animated: true, heavy: true,
+    cause: 'comparación aparte con un solo esqueleto compartido en ambos motores', fixFile: 'examples/web-runtime/crowd.blood' },
   { id: 'morph', label: 'morph targets', kind: 'frame', animated: true,
     cause: 'evaluación de pesos morph en el vertex shader', fixFile: 'pkg/cherry3d/host.web/gl/pbr.blood' },
   { id: 'shadows', label: 'sombras (1 cascada / 1 shadow map 1024)', kind: 'frame', animated: false,
     cause: 'filtro PCF de 9 taps frente al PCF hardware de r188', fixFile: 'pkg/cherry3d/host.web/gl/lights.blood' },
+  { id: 'shadows_moving', label: 'sombras con luz en movimiento (1 cascada / redibujo por frame)', kind: 'frame', animated: false,
+    cause: 'redibujo del shadow map cada frame con la luz moviéndose; filtro PCF', fixFile: 'pkg/cherry3d/host.web/gl/lights.blood' },
   { id: 'lights_1', label: '1 luz puntual', kind: 'frame', animated: false,
     cause: 'modelo de atenuación/fórmula de luz frente a PointLight de r188', fixFile: 'pkg/cherry3d/host.web/gl/instanced.blood' },
   { id: 'lights_64', label: '64 luces puntuales', kind: 'frame', animated: false,
@@ -151,6 +163,8 @@ const CASES = [
   { id: 'sprites', label: '600 sprites', kind: 'frame', animated: false },
   { id: 'text', label: 'texto SDF', kind: 'frame', animated: false },
   { id: 'picking', label: 'picking / raycast malla grande', kind: 'frame', animated: false },
+  { id: 'picking_10000', label: 'picking / raycast 10 000 mallas', kind: 'frame', animated: false, heavy: true,
+    cause: 'raycast por frame en ambos motores sobre la misma escena', fixFile: 'examples/web-runtime/store_pick.blood' },
   { id: 'dyn_geometry', label: 'actualización de geometría dinámica', kind: 'frame', animated: true },
   { id: 'textures_large', label: 'textura 2048²', kind: 'frame', animated: false,
     cause: 'muestreo de textura grande en el fragment shader PBR', fixFile: 'pkg/cherry3d/host.web/gl/pbr.blood' },
@@ -239,6 +253,9 @@ async function main() {
             if (variants.length > 1) {
               const scores = {};
               for (const v of variants) {
+                // One warm-up pass per variant before timing: the first variant
+                // would otherwise pay for shader compilation/pipeline warm-up.
+                await s.evalJS(`window.scoreMeasure('three:${v}', 8, {stability:false,garbage:false,gpu:false})`);
                 const xs = [];
                 for (let k = 0; k < 2; k++)
                   xs.push((await s.evalJS(`window.scoreMeasure('three:${v}', ${frames}, {stability:false,garbage:false,gpu:false})`)).wallMs);
@@ -398,7 +415,7 @@ async function main() {
       primary: 'WebGL2: wall ms/frame con 1 sync GPU/batch; WebGPU: max(CPU, GPU timestamp-query) sin espera de cola',
       cpu: 'performance.now() alrededor de N frames sin sync interno',
       gpu: 'EXT_disjoint_timer_query_webgl2 / WebGPU timestamp-query',
-      validity: 'no válida si falla MAE<=2, píxeles no fondo, colores, animación, draws/triángulos iguales, getError/consola o resolución del temporizador',
+      validity: 'no válida si falla MAE<=2, píxeles no fondo, colores, animación, draws/triángulos iguales, trabajo distinto (esqueletos/rayos/instancias), picking distinto, getError/consola o resolución del temporizador',
       unsupported: 'lo que un motor no soporta se publica como no soportado, no como victoria del otro',
     },
     neutralPbrReference: neutralPbrReference(), cases,

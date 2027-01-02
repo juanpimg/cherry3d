@@ -35,6 +35,16 @@ const sideOf = n => Math.ceil(Math.sqrt(n));
 // bench-crowd's distance for grids, clamped so a single 1x1x1 object is framed
 // instead of putting the camera inside the mesh (the old MAE=0 bug).
 const camDist = n => Math.max(4.5, sideOf(n) * SPACING * 1.6);
+const I_CROWD_PHASE = 8296;
+// Deterministic orbit used by the moving-camera rows; both engines read it.
+const camAt = (t, d) => {
+  const yaw = YAW + 0.35 * Math.sin(t * 1.7);
+  const pitch = PITCH + 0.12 * Math.sin(t * 1.1);
+  const dist = d * (1 + 0.08 * Math.sin(t * 0.9));
+  const cp = Math.cos(pitch);
+  return { yaw, pitch, dist,
+    position: [dist * cp * Math.sin(yaw), dist * Math.sin(pitch), dist * cp * Math.cos(yaw)] };
+};
 const linColor = c => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.LinearSRGBColorSpace);
 const place = (i, n) => {
   const s = sideOf(n), col = i % s, row = Math.floor(i / s);
@@ -282,9 +292,11 @@ function cherryTriangles(out) {
 function wrapCherry(canvas, app, extra = {}) {
   const bridge = app.bridge, backend = bridge.backend || 'webgl2';
   const gl = backend === 'webgpu' ? null : canvas.getContext('webgl2');
+  const { work = null, pick = null, ...infoExtra } = extra;
   let frameNo = 0;
   return {
     canvas, bridge, backend, app, gl, device: bridge.device || null,
+    work, pick,
     step: (t) => {
       const prev = window.__gpuOwner;
       if (backend === 'webgpu') window.__gpuOwner = 'cherry';
@@ -297,7 +309,7 @@ function wrapCherry(canvas, app, extra = {}) {
         ? { draws: gpuDraws.cherry, triangles: Math.round(gpuTris.cherry) }
         : cherryTriangles(out);
       return { draws: c.draws, triangles: c.triangles, fallback: out[4], dropped: out[5],
-        wasmBytes: bridge.exports.memory.buffer.byteLength, ...extra };
+        wasmBytes: bridge.exports.memory.buffer.byteLength, ...infoExtra };
     },
     dispose: () => {
       try { app.dispose(); } catch {}
@@ -373,10 +385,12 @@ async function threeBase(backend, n = 1, far = 4000) {
     gl: backend === 'webgpu' ? null : renderer.getContext(),
     device: backend === 'webgpu' ? (renderer.backend?.device || null) : null };
 }
-function wrapThree(b, update, extra = {}) {
+function wrapThree(b, update, extra = {}, renderOverride = null) {
+  const { work = null, pick = null, ...infoExtra } = extra;
   let f = 0;
   return {
     canvas: b.canvas, renderer: b.renderer, backend: b.backend, gl: b.gl, device: b.device,
+    work, pick,
     step: (t) => {
       const tt = t === undefined ? f++ * DT : t;
       const prev = window.__gpuOwner;
@@ -395,13 +409,14 @@ function wrapThree(b, update, extra = {}) {
       try {
         if (update) update(tt);
         b.renderer.info.reset();
-        b.renderer.render(b.scene, b.cam);
+        if (renderOverride) renderOverride(tt);
+        else b.renderer.render(b.scene, b.cam);
       } finally { window.__gpuOwner = prev; }
     },
     // WebGPURenderer counts render() calls in `calls`; draws are `drawCalls`.
     info: () => ({ draws: b.renderer.info.render.drawCalls ?? b.renderer.info.render.calls,
       triangles: b.renderer.info.render.triangles,
-      geometries: b.renderer.info.memory.geometries, textures: b.renderer.info.memory.textures, ...extra }),
+      geometries: b.renderer.info.memory.geometries, textures: b.renderer.info.memory.textures, ...infoExtra }),
     dispose: () => {
       let p = null;
       try { p = b.renderer.dispose(); } catch {}
@@ -415,7 +430,7 @@ const geomsOf = () => [new THREE.BoxGeometry(0.8, 0.8, 0.8), new THREE.SphereGeo
 const matsOf = () => COLORS.map(c => new THREE.MeshLambertMaterial({ color: linColor(c) }));
 
 // ---- three.js best-path variants of the crowd scene (bench-crowd.mjs) ----
-function crowdThreeVariant(b, n, moving, transparent, variant) {
+function crowdThreeVariant(b, n, moving, transparent, variant, cameraMoving = false) {
   const geoms = geomsOf(), mats = matsOf();
   if (transparent) for (const k of [1, 3]) { mats[k].transparent = true; mats[k].opacity = 0.5; mats[k].depthWrite = false; }
   const dummy = new THREE.Object3D();
@@ -428,6 +443,12 @@ function crowdThreeVariant(b, n, moving, transparent, variant) {
     dummy.updateMatrix();
     return dummy.matrix;
   };
+  const camUpdate = cameraMoving ? t => {
+    const p = camAt(t, camDist(n));
+    b.cam.position.set(...p.position); b.cam.lookAt(0, 0, 0); b.cam.updateMatrixWorld();
+  } : null;
+  const withCam = fn => (!fn && !camUpdate) ? null : t => { if (fn) fn(t); if (camUpdate) camUpdate(t); };
+  const work = () => ({ instances: n });
   if (variant === 'instanced') {
     const items = [[], []];
     for (let i = 0; i < n; i++) items[place(i, n).geom].push(i);
@@ -444,30 +465,52 @@ function crowdThreeVariant(b, n, moving, transparent, variant) {
       if (moving) im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       b.scene.add(im); return { im, list };
     });
-    return wrapThree(b, moving ? t => {
+    return wrapThree(b, withCam(moving ? t => {
       for (const { im, list } of insts) {
         for (let k = 0; k < list.length; k++) im.setMatrixAt(k, pose(list[k], t));
         im.instanceMatrix.needsUpdate = true;
       }
-    } : null, { variant: 'InstancedMesh' });
+    } : null), { variant: 'InstancedMesh', work });
   }
   if (variant === 'batched') {
     const vc = geoms.reduce((a, g) => a + g.attributes.position.count, 0);
     const ic = geoms.reduce((a, g) => a + g.index.count, 0);
-    const batch = new THREE.BatchedMesh(n, vc, ic, new THREE.MeshLambertMaterial({ color: 0xffffff }));
-    batch.sortObjects = false;
-    const gids = geoms.map(g => batch.addGeometry(g));
-    const ids = [];
-    for (let i = 0; i < n; i++) {
-      const id = batch.addInstance(gids[place(i, n).geom]);
-      batch.setMatrixAt(id, pose(i, 0));
-      batch.setColorAt(id, linColor(COLORS[place(i, n).mat]));
-      ids.push(id);
+    const mkBatch = (list, glass) => {
+      if (!list.length) return null;
+      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff,
+        transparent: glass, opacity: glass ? 0.5 : 1, depthWrite: !glass });
+      const batch = new THREE.BatchedMesh(list.length, vc, ic, mat);
+      batch.sortObjects = glass;
+      batch.perObjectFrustumCulled = true;
+      const gids = geoms.map(g => batch.addGeometry(g));
+      const ids = [];
+      for (const i of list) {
+        const p = place(i, n);
+        const id = batch.addInstance(gids[p.geom]);
+        batch.setMatrixAt(id, pose(i, 0));
+        batch.setColorAt(id, linColor(COLORS[p.mat]));
+        ids.push([id, i]);
+      }
+      b.scene.add(batch);
+      return { batch, ids };
+    };
+    let batches;
+    if (transparent) {
+      const opaque = [], glass = [];
+      for (let i = 0; i < n; i++) {
+        const m = place(i, n).mat;
+        if (m === 1 || m === 3) glass.push(i); else opaque.push(i);
+      }
+      batches = [mkBatch(opaque, false), mkBatch(glass, true)].filter(Boolean);
+    } else {
+      const all = [];
+      for (let i = 0; i < n; i++) all.push(i);
+      batches = [mkBatch(all, false)];
     }
-    b.scene.add(batch);
-    return wrapThree(b, moving ? t => {
-      for (let i = 0; i < n; i++) batch.setMatrixAt(ids[i], pose(i, t));
-    } : null, { variant: 'BatchedMesh' });
+    return wrapThree(b, withCam(moving ? t => {
+      for (const { batch, ids } of batches)
+        for (const [id, i] of ids) batch.setMatrixAt(id, pose(i, t));
+    } : null), { variant: transparent ? 'BatchedMesh(2, sortObjects)' : 'BatchedMesh', work });
   }
   // variant === 'mesh': one Mesh per object, matrixAutoUpdate=false when static.
   const meshes = [];
@@ -477,16 +520,26 @@ function crowdThreeVariant(b, n, moving, transparent, variant) {
     if (!moving) { m.matrixAutoUpdate = false; m.updateMatrix(); }
     b.scene.add(m); meshes.push(m);
   }
-  return wrapThree(b, moving ? t => {
+  return wrapThree(b, withCam(moving ? t => {
     for (let i = 0; i < n; i++) {
       const m = meshes[i], p = place(i, n);
       m.position.y = 0.4 * Math.sin(t * 2 + i * 0.37); m.rotation.y = rot[i] + t;
     }
-  } : null, { variant: moving ? 'Mesh' : 'Mesh(matrixAutoUpdate=false)' });
+  } : null), { variant: moving ? 'Mesh' : 'Mesh(matrixAutoUpdate=false)', work });
 }
-async function crowdCherry(backend, n, moving, transparent = false) {
+async function crowdCherry(backend, n, moving, transparent = false, cameraMoving = false) {
   const c = await cherryBase(backend, { n });
   c.app.crowd(n, (moving ? 1 : 0) | (transparent ? 4 : 0));
+  if (cameraMoving) {
+    const orig = c.step, d = camDist(n);
+    c.step = t => {
+      const tt = t === undefined ? 0 : t;
+      const p = camAt(tt, d), sf = c.app.sf();
+      sf[3] = p.yaw; sf[4] = p.pitch; sf[5] = p.dist;
+      return orig(tt);
+    };
+  }
+  c.work = () => ({ instances: n });
   return c;
 }
 
@@ -638,12 +691,18 @@ const builders = {
     }
     return { cherry: c, three: wrapThree(b) };
   },
-  // Transparent glass needs cherry's per-mesh depth-sorted draws; three.js
-  // 'mesh' variant is the only one that reproduces that ordering.
-  transparent: async (backend, spec) => crowdCase(backend, 400, false, true, ['mesh'], spec),
-  skinning_1: async (backend, spec) => skinningCase(backend, spec, 1),
-  skinning_50: async (backend, spec) => skinningCase(backend, spec, 50),
-  skinning_200: async (backend, spec) => skinningCase(backend, spec, 200),
+  // Transparent glass: three.js uses two BatchedMesh (opaque + transparent
+  // with sortObjects=true) as its best r188 path; individual Meshes remain
+  // available as a reference variant.
+  transparent: async (backend, spec) => crowdCase(backend, 400, false, true, ['batched', 'mesh'], spec, false),
+  transparent_4000: async (backend, spec) => crowdCase(backend, 4000, false, true, ['batched', 'mesh'], spec, false),
+  transparent_cam: async (backend, spec) => crowdCase(backend, 400, false, true, ['batched', 'mesh'], spec, true),
+  transparent_4000_cam: async (backend, spec) => crowdCase(backend, 4000, false, true, ['batched', 'mesh'], spec, true),
+  skinning_1: async (backend, spec) => skinningCase(backend, spec, 1, false),
+  skinning_50: async (backend, spec) => skinningCase(backend, spec, 50, false),
+  skinning_200: async (backend, spec) => skinningCase(backend, spec, 200, false),
+  skinning_synced_50: async (backend, spec) => skinningCase(backend, spec, 50, true),
+  skinning_synced_200: async (backend, spec) => skinningCase(backend, spec, 200, true),
   morph: async (backend, spec) => {
     const cherry = await cherryBase(backend, { n: 1, gltf: spec.morphGltf });
     const b = await threeBase(backend, 1);
@@ -653,49 +712,8 @@ const builders = {
     if (mixer) mixer.clipAction(g.animations[0]).play();
     return { cherry, three: wrapThree(b, t => { if (mixer) mixer.setTime(t); }) };
   },
-  shadows: async (backend, spec) => {
-    // Same single directional shadow map: cherry cascades=1 (supported by
-    // lights_shadow.blood), three.js one DirectionalLight 1024 shadow map.
-    const cherry = await cherryBase(backend, { n: 1, gltf: spec.gltf, far: 40 });
-    cherry.app.light({ cascades: 1 });
-    const b = await threeBase(backend, 1, 40);
-    b.renderer.shadowMap.enabled = true; b.renderer.shadowMap.type = THREE.PCFShadowMap;
-    // Static scene: cherry keeps its atlas until something changes, so three.js
-    // renders its shadow map once too.
-    b.renderer.shadowMap.autoUpdate = false; b.renderer.shadowMap.needsUpdate = true;
-    gltfLighting(b);
-    const g = await loadGltfScene(spec.gltf);
-    g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    b.scene.add(g.scene);
-    // Match cherry's cascade frustum (lights_shadow.blood) exactly.
-    const cam = b.cam, fov = cam.fov, aspect = W / H, near = cam.near, far = cam.far;
-    const f = 1 / Math.tan(fov / 2);
-    const z0 = 0, z1 = 1; // ortho-Z slice of the whole [near, far] cascade
-    const corners = [];
-    for (const k of [0, 1, 2, 3]) {
-      const nx = (k & 1) ? 1 : -1, ny = (k & 2) ? 1 : -1;
-      for (const z of [z0, z1]) {
-        const v = new THREE.Vector3(nx / (f / aspect), ny / f,
-          -(far + near) / (far - near) - 2 * far * near / ((far - near)) * 0);
-        // Use unproject for exact NDC -> world.
-        v.set(nx, ny, z * 2 - 1).unproject(cam);
-        corners.push(v);
-      }
-    }
-    const box = new THREE.Box3().setFromPoints(corners), center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
-    const radius = size.length() * 0.5, margin = Math.max(radius, 10);
-    const ldir = new THREE.Vector3(...LDIR).normalize();
-    const eye = center.clone().addScaledVector(ldir, radius + margin);
-    b.sun.position.copy(eye); b.sun.target.position.copy(center); b.scene.add(b.sun.target);
-    b.sun.castShadow = true; b.sun.shadow.mapSize.set(512, 512); // cherry: one 512 atlas slot
-    b.sun.shadow.bias = -0.0015; // three adds the bias, cherry subtracts it
-    b.sun.shadow.normalBias = 0;
-    const sc = b.sun.shadow.camera;
-    sc.left = -radius; sc.right = radius; sc.top = radius; sc.bottom = -radius;
-    sc.near = 0.01; sc.far = 2 * radius + margin; sc.updateProjectionMatrix();
-    return { cherry, three: wrapThree(b) };
-  },
+  shadows: async (backend, spec) => shadowsCase(backend, spec, false),
+  shadows_moving: async (backend, spec) => shadowsCase(backend, spec, true),
   lights_1: async (backend, spec) => lightsCase(backend, spec, 1),
   lights_64: async (backend, spec) => lightsCase(backend, spec, 64),
   lights_256: async (backend, spec) => lightsCase(backend, spec, 256),
@@ -824,19 +842,8 @@ const builders = {
     await cherry.bridge.whenReady();
     return { cherry, three: { unsupported: 'three: sin primitiva de texto SDF en r188 core (requiere TextGeometry + fuente JSON externa)' } };
   },
-  picking: async (backend) => {
-    const cherry = await cherryBase(backend, { n: 1 });
-    const g = cherry.app.geometry({ sphere: [2.0, 32, 24] });
-    cherry.app.mesh({ geometry: g, material: cherry.app.material([0.90, 0.38, 0.12, 1]) });
-    const b = await threeBase(backend, 1);
-    b.cam.position.set(0, 0, 5); b.cam.lookAt(0, 0, 0); b.cam.updateMatrixWorld();
-    cherry.app.camera.position = [0, 0, 5];
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(2, 32, 24),
-      new THREE.MeshLambertMaterial({ color: linColor(COLORS[0]) }));
-    b.scene.add(mesh);
-    const raycaster = new THREE.Raycaster(), target = new THREE.Vector2(0, 0);
-    return { cherry, three: wrapThree(b, () => { raycaster.setFromCamera(target, b.cam); raycaster.intersectObject(mesh); }) };
-  },
+  picking: async (backend) => pickingCase(backend, 1),
+  picking_10000: async (backend) => pickingCase(backend, 10000),
   dyn_geometry: async (backend) => {
     const cherry = await cherryBase(backend, { n: 1 });
     const g = cherry.app.geometry({ box: [1, 1, 1] });
@@ -953,37 +960,286 @@ const builders = {
   },
 };
 
-async function crowdCase(backend, n, moving, transparent, variants, spec = {}) {
-  const cherry = await crowdCherry(backend, n, moving, transparent);
+async function crowdCase(backend, n, moving, transparent, variants, spec = {}, cameraMoving = false) {
+  const cherry = await crowdCherry(backend, n, moving, transparent, cameraMoving);
   if (spec.allVariants) {
     const threeVariants = {};
-    for (const v of variants) threeVariants[v] = crowdThreeVariant(await threeBase(backend, n), n, moving, transparent, v);
+    for (const v of variants) threeVariants[v] = crowdThreeVariant(await threeBase(backend, n), n, moving, transparent, v, cameraMoving);
     return { cherry, threeVariants };
   }
   const v = variants.includes(spec.variant) ? spec.variant : variants[0];
-  return { cherry, three: crowdThreeVariant(await threeBase(backend, n), n, moving, transparent, v), variant: v };
+  return { cherry, three: crowdThreeVariant(await threeBase(backend, n), n, moving, transparent, v, cameraMoving), variant: v };
 }
-async function skinningCase(backend, spec, count) {
+async function skinningCase(backend, spec, count, synced) {
   const cherry = await cherryBase(backend, { n: count, gltf: spec.skinGltf });
   cherry.app.crowd(count, 0);
+  cherry.app.si()[I_CROWD_PHASE] = synced ? 0 : 1;
+  // Before per-instance palettes exist the engine always updates one skeleton;
+  // the validator compares this with three's real skeleton count.
+  cherry.work = () => ({ skeletons: 1, instances: count });
   const b = await threeBase(backend, count);
   const g = await loadGltfScene(spec.skinGltf);
   const clip = g.animations?.[0];
-  const mixers = [], root = new THREE.Group();
+  const duration = clip ? clip.duration : 1;
   const step = cherry.app.sf()[35] * 1.6 || 1.4, s = sideOf(count);
-  for (let i = 0; i < count; i++) {
-    const clone = cloneSkinned(g.scene);
+  const root = new THREE.Group();
+  const placeClone = (clone, i) => {
     const col = i % s, row = Math.floor(i / s);
     clone.position.set((col - (s - 1) * 0.5) * step, 0, (row - (s - 1) * 0.5) * step);
     clone.rotation.y = (i % 628) * 0.01;
-    root.add(clone);
-    if (clip) { const mixer = new THREE.AnimationMixer(clone); mixer.clipAction(clip).play(); mixers.push(mixer); }
+  };
+  const own = [], shared = { mixer: null };
+  if (synced) {
+    // One skeleton at the origin drives every clone; each clone keeps its own
+    // transform with identity bind matrices (T_i * boneWorld * p).
+    const holder = cloneSkinned(g.scene);
+    holder.position.set(0, 0, 0); holder.rotation.set(0, 0, 0);
+    let baseMesh = null;
+    holder.traverse(o => { if (o.isSkinnedMesh && !baseMesh) baseMesh = o; });
+    if (baseMesh) baseMesh.visible = false;
+    root.add(holder);
+    if (clip) { shared.mixer = new THREE.AnimationMixer(holder); shared.mixer.clipAction(clip).play(); }
+    for (let i = 0; i < count; i++) {
+      const clone = cloneSkinned(g.scene);
+      placeClone(clone, i);
+      clone.traverse(o => {
+        if (o.isSkinnedMesh && baseMesh) {
+          o.skeleton = baseMesh.skeleton;
+          // Detached: keep identity bind matrices so the mesh transform T_i is
+          // applied after the shared skeleton's world-space bone matrices.
+          o.bindMode = THREE.DetachedBindMode;
+          o.bindMatrix.identity(); o.bindMatrixInverse.identity();
+        }
+      });
+      root.add(clone);
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      const clone = cloneSkinned(g.scene);
+      placeClone(clone, i);
+      root.add(clone);
+      if (clip) {
+        const mixer = new THREE.AnimationMixer(clone);
+        mixer.clipAction(clip).play();
+        own.push({ mixer, phase: i * duration / count });
+      }
+    }
   }
   b.scene.add(root); matchShadowPass(b, root); gltfLighting(b);
   const sf = cherry.app.sf(), d = sf[5], cp = Math.cos(sf[4]);
   b.cam.position.set(d * cp * Math.sin(sf[3]), d * Math.sin(sf[4]), d * cp * Math.cos(sf[3]));
   b.cam.lookAt(sf[6], sf[7], sf[8]); b.cam.updateMatrixWorld();
-  return { cherry, three: wrapThree(b, t => { for (const m of mixers) m.setTime(t); }) };
+  const update = synced
+    ? t => { if (shared.mixer) shared.mixer.setTime(t); }
+    : t => { for (const m of own) m.mixer.setTime(t + m.phase); };
+  return { cherry, three: wrapThree(b, update, { work: () => ({ skeletons: synced ? 1 : count, instances: count }) }) };
+}
+async function shadowsCase(backend, spec, moving) {
+  // Same single directional shadow map: cherry cascades=1 (supported by
+  // lights_shadow.blood), three.js one DirectionalLight 512 shadow map.
+  const cherry = await cherryBase(backend, { n: 1, gltf: spec.gltf, far: 40 });
+  cherry.app.light({ cascades: 1 });
+  const b = await threeBase(backend, 1, 40);
+  b.renderer.shadowMap.enabled = true; b.renderer.shadowMap.type = THREE.PCFShadowMap;
+  if (moving) {
+    b.renderer.shadowMap.autoUpdate = true;
+  } else {
+    // Static scene: cherry keeps its atlas until something changes, so three.js
+    // renders its shadow map once too.
+    b.renderer.shadowMap.autoUpdate = false; b.renderer.shadowMap.needsUpdate = true;
+  }
+  gltfLighting(b);
+  const g = await loadGltfScene(spec.gltf);
+  g.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  b.scene.add(g.scene);
+  // Match cherry's cascade frustum (lights_shadow.blood) exactly.
+  const cam = b.cam, fov = cam.fov, aspect = W / H, near = cam.near, far = cam.far;
+  const f = 1 / Math.tan(fov / 2);
+  const z0 = 0, z1 = 1; // ortho-Z slice of the whole [near, far] cascade
+  const corners = [];
+  for (const k of [0, 1, 2, 3]) {
+    const nx = (k & 1) ? 1 : -1, ny = (k & 2) ? 1 : -1;
+    for (const z of [z0, z1]) {
+      const v = new THREE.Vector3();
+      v.set(nx, ny, z * 2 - 1).unproject(cam);
+      corners.push(v);
+    }
+  }
+  const box = new THREE.Box3().setFromPoints(corners), center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const radius = size.length() * 0.5, margin = Math.max(radius, 10);
+  const dirAt = t => {
+    const x = 0.25 + 0.25 * Math.sin(t * 2), y = 0.45, z = 0.85 + 0.25 * Math.cos(t * 2);
+    const l = Math.hypot(x, y, z); return [x / l, y / l, z / l];
+  };
+  const staticDir = new THREE.Vector3(...LDIR).normalize();
+  const setDir = (d, updateCherry) => {
+    if (updateCherry) {
+      const sf = cherry.app.sf(); sf[16] = d[0]; sf[17] = d[1]; sf[18] = d[2];
+    }
+    b.sun.position.copy(center).addScaledVector(new THREE.Vector3(...d), radius + margin);
+    b.sun.updateMatrixWorld(true);
+  };
+  const initialDir = moving ? dirAt(0) : staticDir.toArray();
+  if (moving) {
+    const orig = cherry.step;
+    cherry.step = t => { const tt = t === undefined ? 0 : t; setDir(dirAt(tt), true); return orig(tt); };
+  }
+  setDir(initialDir, moving);
+  b.sun.target.position.copy(center); b.scene.add(b.sun.target);
+  b.sun.castShadow = true; b.sun.shadow.mapSize.set(512, 512); // cherry: one 512 atlas slot
+  b.sun.shadow.bias = -0.0015; // three adds the bias, cherry subtracts it
+  b.sun.shadow.normalBias = 0;
+  const sc = b.sun.shadow.camera;
+  sc.left = -radius; sc.right = radius; sc.top = radius; sc.bottom = -radius;
+  sc.near = 0.01; sc.far = 2 * radius + margin; sc.updateProjectionMatrix();
+  const update = moving ? t => {
+    b.sun.position.copy(center).addScaledVector(new THREE.Vector3(...dirAt(t)), radius + margin);
+    b.sun.updateMatrixWorld(true);
+  } : null;
+  const work = () => ({ shadowRedraws: moving ? 1 : 0 });
+  cherry.work = work;
+  return { cherry, three: wrapThree(b, update, { work }) };
+}
+const pickRay = t => [0.22 * Math.sin(t * 2.1), 0.16 * Math.cos(t * 1.7)];
+function attachEventCanvas(canvas) {
+  canvas.style.cssText = `position:fixed;left:-4000px;top:0;width:${W}px;height:${H}px;`;
+  document.body.appendChild(canvas);
+}
+async function pickingCase(backend, count) {
+  const big = count === 1;
+  const cherry = await cherryBase(backend, { n: count });
+  if (big) {
+    const g = cherry.app.geometry({ sphere: [2.0, 32, 24] });
+    cherry.app.mesh({ geometry: g, material: cherry.app.material([0.90, 0.38, 0.12, 1]) });
+    cherry.app.camera.position = [0, 0, 5];
+  } else {
+    cherry.app.crowd(count, 0);
+  }
+  attachEventCanvas(cherry.canvas);
+  let cherryPick = null;
+  const origStep = cherry.step;
+  cherry.step = t => {
+    const tt = t === undefined ? 0 : t;
+    const [nx, ny] = pickRay(tt);
+    const r = cherry.canvas.getBoundingClientRect();
+    const at = { clientX: r.left + (nx * 0.5 + 0.5) * r.width,
+      clientY: r.top + (1 - (ny * 0.5 + 0.5)) * r.height, pointerId: 1, button: 0 };
+    cherry.canvas.dispatchEvent(new PointerEvent('pointerdown', at));
+    cherry.canvas.dispatchEvent(new PointerEvent('pointerup', at));
+    const res = origStep(tt);
+    const id = cherry.app.si()[16];
+    cherryPick = id === 0xFFFFFFFF ? null : (big ? id : id - 128);
+    return res;
+  };
+  cherry.pick = () => cherryPick;
+  cherry.work = () => ({ rays: 1, instances: count });
+
+  const b = await threeBase(backend, count);
+  const raycaster = new THREE.Raycaster(), target = new THREE.Vector2();
+  let lastPick = null;
+  let hitFn;
+  if (big) {
+    b.cam.position.set(0, 0, 5); b.cam.lookAt(0, 0, 0); b.cam.updateMatrixWorld();
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(2, 32, 24),
+      new THREE.MeshLambertMaterial({ color: linColor(COLORS[0]) }));
+    b.scene.add(mesh);
+    hitFn = t => {
+      const [nx, ny] = pickRay(t); target.set(nx, ny);
+      raycaster.setFromCamera(target, b.cam);
+      lastPick = raycaster.intersectObject(mesh).length ? 0 : null;
+    };
+  } else {
+    const geoms = geomsOf(), mats = matsOf();
+    const groups = [];
+    for (let g = 0; g < 2; g++) for (let k = 0; k < 4; k++) groups.push({ g, k, list: [] });
+    for (let i = 0; i < count; i++) { const p = place(i, count); groups[p.geom * 4 + p.mat].list.push(i); }
+    const insts = [], dummy = new THREE.Object3D();
+    for (const grp of groups) {
+      if (!grp.list.length) continue;
+      const im = new THREE.InstancedMesh(geoms[grp.g], mats[grp.k], grp.list.length);
+      grp.list.forEach((i, k) => {
+        const p = place(i, count);
+        dummy.position.set(p.x, 0, p.z); dummy.rotation.set(0, p.rot, 0); dummy.updateMatrix();
+        im.setMatrixAt(k, dummy.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.computeBoundingSphere(); im.computeBoundingBox();
+      im.userData.crowdList = grp.list;
+      b.scene.add(im); insts.push(im);
+    }
+    hitFn = t => {
+      const [nx, ny] = pickRay(t); target.set(nx, ny);
+      raycaster.setFromCamera(target, b.cam);
+      const hits = raycaster.intersectObjects(insts, false);
+      lastPick = hits.length ? hits[0].object.userData.crowdList[hits[0].instanceId] : null;
+    };
+  }
+  const three = wrapThree(b, hitFn, { work: () => ({ rays: 1, instances: count }) });
+  three.pick = () => lastPick;
+  return { cherry, three, variant: big ? 'Mesh' : 'InstancedMesh' };
+}
+function makeThreeLightsBase(backend, gScene, lights) {
+  return threeBase(backend, 1).then(b => {
+    b.sun.intensity = 0; b.ambient.intensity = 0;
+    // Cherry writes the glTF PBR pass sRGB encoded, as lights-bench.mjs expects.
+    b.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    b.renderer.setClearColor(new THREE.Color().setRGB(CLEAR[0], CLEAR[1], CLEAR[2], THREE.SRGBColorSpace), 1);
+    b.scene.add(gScene);
+    lights.forEach(L => {
+      // Same convention as lights-bench.mjs: cherry's lights_prepare already
+      // converts df colour into three.js r188 PointLight candela units.
+      const p = new THREE.PointLight(linColor(L.color), 1, L.distance, L.decay);
+      p.position.set(...L.pos); b.scene.add(p);
+    });
+    return b;
+  });
+}
+function lightsAdditiveEngine(b, gScene, lights) {
+  const batch = 192;
+  const rt = new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, format: THREE.RGBAFormat });
+  const qcam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const quad = new THREE.Scene();
+  const quadMat = new THREE.ShaderMaterial({
+    uniforms: { t: { value: rt.texture }, bg: { value: new THREE.Vector3(...CLEAR) } },
+    vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: 'precision highp float;uniform sampler2D t;uniform vec3 bg;vec3 srgb(vec3 c){return mix(1.055*pow(max(c,vec3(0.)),vec3(0.4166666667))-0.055,c*12.92,vec3(lessThanEqual(c,vec3(0.0031308))));}void main(){vec4 s=texture2D(t,gl_FragCoord.xy/vec2(' + W + '.0,' + H + '.0));vec3 lit=srgb(clamp(s.rgb,0.,1.));gl_FragColor=vec4(mix(bg,lit,step(0.001,s.a)),1.);}',
+  });
+  quad.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), quadMat));
+  // Accumulate over black (alpha 0) so opaque geometry does not inherit the
+  // clear colour; the composite quad adds the background only where no
+  // fragment wrote alpha.
+  b.renderer.setClearColor(new THREE.Color(0, 0, 0), 0);
+  const scene = gScene;
+  scene.traverse(o => {
+    if (o.isMesh) {
+      o.material = o.material.clone();
+      o.material.blending = THREE.AdditiveBlending;
+      o.material.transparent = false;
+      o.material.depthWrite = false;
+    }
+  });
+  const pre = scene.clone();
+  const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false });
+  pre.traverse(o => { if (o.isMesh) o.material = depthOnly; });
+  const passes = [];
+  for (let k = 0; k < lights.length; k += batch) {
+    const part = scene.clone();
+    lights.slice(k, k + batch).forEach(L => {
+      const p = new THREE.PointLight(linColor(L.color), 1, L.distance, L.decay);
+      p.position.set(...L.pos); part.add(p);
+    });
+    passes.push(part);
+  }
+  const renderFn = () => {
+    b.renderer.setRenderTarget(rt); b.renderer.autoClear = false; b.renderer.clear(true, true, true);
+    b.renderer.render(pre, b.cam);
+    for (const part of passes) b.renderer.render(part, b.cam);
+    b.renderer.setRenderTarget(null); b.renderer.autoClear = true;
+    b.renderer.render(quad, qcam);
+  };
+  return wrapThree(b, null, { variant: `depth pre-pass + additive passes of ${batch} lights`,
+    work: () => ({ lights: lights.length }) }, renderFn);
 }
 async function lightsCase(backend, spec, n) {
   const cherry = await cherryBase(backend, { n: 1, gltf: spec.gltf });
@@ -1003,21 +1259,30 @@ async function lightsCase(backend, spec, n) {
     df.set([L.pos[0], L.pos[1], L.pos[2], L.distance, L.color[0], L.color[1], L.color[2],
       0, 0, 0, 1, L.decay, 0, 0, -1, 1], o);
   });
-  // Forward single-pass PointLights in three.js r188: intensity PI matches
-  // cherry's punctual irradiance (no 1/PI factor in its shader).
-  const b = await threeBase(backend, 1);
-  b.sun.intensity = 0; b.ambient.intensity = 0;
-  // Cherry writes the glTF PBR pass sRGB encoded, as lights-bench.mjs expects.
-  b.renderer.outputColorSpace = THREE.SRGBColorSpace;
-  b.renderer.setClearColor(new THREE.Color().setRGB(CLEAR[0], CLEAR[1], CLEAR[2], THREE.SRGBColorSpace), 1);
-  b.scene.add((await loadGltfScene(spec.gltf)).scene);
-  lights.forEach(L => {
-    // Same convention as lights-bench.mjs: cherry's lights_prepare already
-    // converts df colour into three.js r188 PointLight candela units.
-    const p = new THREE.PointLight(linColor(L.color), 1, L.distance, L.decay);
-    p.position.set(...L.pos); b.scene.add(p);
-  });
-  const three = wrapThree(b);
+  cherry.work = () => ({ lights: n });
+  if (backend === 'webgl2' && n > 64) {
+    // r188 forward WebGL2 cannot compile 256 PointLights; its best working
+    // r188 path is the depth pre-pass + additive passes of lights-bench.mjs.
+    const gScene = (await loadGltfScene(spec.gltf)).scene;
+    const b = await makeThreeLightsBase(backend, gScene, []);
+    return { cherry, three: lightsAdditiveEngine(b, gScene, lights), variant: 'additive' };
+  }
+  if (backend === 'webgpu' && n > 64) {
+    const gScene = (await loadGltfScene(spec.gltf)).scene;
+    const bDef = await makeThreeLightsBase(backend, gScene, lights);
+    const { ClusteredLighting } = await import('three/addons/lighting/ClusteredLighting.js');
+    const bCl = await makeThreeLightsBase(backend, (await loadGltfScene(spec.gltf)).scene, lights);
+    // maxLightsPerCluster=256 keeps all 256 lights (64 loses lights silently);
+    // tileSize=64 was the fastest correct r188 configuration in the audit.
+    bCl.renderer.lighting = new ClusteredLighting(1024, 64, 24, 256);
+    return { cherry, threeVariants: {
+      clustered: wrapThree(bCl, null, { variant: 'ClusteredLighting(1024,64,24,256)',
+        work: () => ({ lights: n }) }),
+      default: wrapThree(bDef, null, { variant: 'Forward', work: () => ({ lights: n }) }),
+    } };
+  }
+  const b = await makeThreeLightsBase(backend, (await loadGltfScene(spec.gltf)).scene, lights);
+  const three = wrapThree(b, null, { work: () => ({ lights: n }) });
   // Detect r188 forward WebGL2 shader-limit failure (no fallback tricks).
   if (backend === 'webgl2') {
     const errs = [];
@@ -1211,6 +1476,14 @@ window.scoreValidate = async (whichThree, animated, minNonBg = 300) => {
   };
   const glErrA = a.gl ? a.gl.getError() : 0, glErrB = b.gl ? b.gl.getError() : 0;
   const problems = [];
+  const workOf = e => { try { return e.work ? e.work() : null; } catch { return null; } };
+  const wa = workOf(a), wb = workOf(b);
+  if (wa && wb) {
+    for (const k of new Set([...Object.keys(wa), ...Object.keys(wb)])) {
+      if (wa[k] == null || wb[k] == null) continue;
+      if (wa[k] !== wb[k]) problems.push(`trabajo distinto (${k}) c=${wa[k]} t=${wb[k]}`);
+    }
+  }
   const size0 = [a.canvas.width, a.canvas.height], sizeT = [a.canvas.width, a.canvas.height];
   if (isResize) {
     // Sizes are driven deterministically by `t`, so compare both engines at
@@ -1231,6 +1504,8 @@ window.scoreValidate = async (whichThree, animated, minNonBg = 300) => {
     three: { ...sb, draws: ib.draws, triangles: ib.triangles, glError: glErrB,
       animDiff: animDiff(pb, pb1), animValid: animated ? (animDiff(pb, pb1) > 0.2) : null },
     sameImage: sum / (np * 3) <= 2,
+    work: { cherry: wa, three: wb },
+    pick: null,
   };
   if (glErrA || glErrB) problems.push(`gl.getError c=${glErrA} t=${glErrB}`);
   if (window.__err.length) problems.push('consola/shader: ' + window.__err.slice(0, 2).join(' | ').slice(0, 180));
@@ -1247,6 +1522,20 @@ window.scoreValidate = async (whichThree, animated, minNonBg = 300) => {
   if (sa.distinctColors < 2 || sb.distinctColors < 2) problems.push(`pocos colores c=${sa.distinctColors} t=${sb.distinctColors}`);
   if (animated && !isResize && (out.cherry.animDiff <= 0.2 || out.three.animDiff <= 0.2))
     problems.push(`sin cambio entre frames c=${out.cherry.animDiff} t=${out.three.animDiff}`);
+  if ((wa?.rays || wb?.rays) && a.pick && b.pick) {
+    const N = 8, times = Array.from({ length: N }, (_, k) => 0.05 * k);
+    let hits = 0, matches = 0;
+    const mismatches = [];
+    for (const t of times) {
+      a.step(t); b.step(t);
+      const pa2 = a.pick(), pb2 = b.pick();
+      if (pa2 !== null) hits++;
+      if (pa2 === pb2) matches++; else mismatches.push({ t: +t.toFixed(2), c: pa2, t: pb2 });
+    }
+    out.pick = { rays: N, hits, matches, mismatches: mismatches.slice(0, 3) };
+    if (matches !== N) problems.push(`picking distinto: ${JSON.stringify(mismatches.slice(0, 2))}`);
+    if (hits === 0) problems.push('ningún rayo acertó en cherry');
+  }
   if (!out.sameImage && !isResize) problems.push(`MAE=${out.mae} > 2 (${out.diffPixels} píxeles difieren >6; cherry más oscuro en ${out.darkBias}, más claro en ${out.brightBias}; luminancia media c=${sa.meanLum} t=${sb.meanLum})`);
   out.valid = problems.length === 0;
   out.problems = problems;
