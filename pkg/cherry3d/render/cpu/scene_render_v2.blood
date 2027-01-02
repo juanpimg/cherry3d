@@ -427,6 +427,8 @@ pub struct RenderV2Input {
 
 /// Renders one deterministic v2 frame described by `input` into `input.fb`.
 ///
+/// The scratch is left in `input.scratch` so the next frame can reuse it.
+///
 /// Fails with `RenderError.InvalidTarget` when provisioning scratch for an
 /// invalid `options.ssaa` or an oversized scaled target.
 pub fn render_scene_v2(mut input: RenderV2Input) -> cherry3d.render.FrameStatsV2
@@ -445,7 +447,9 @@ pub fn render_scene_v2(mut input: RenderV2Input) -> cherry3d.render.FrameStatsV2
     }
     let taken: Option<RenderV2Scratch> = std.mem.take(mut input.scratch)
     let .Some(scratch) = move taken else { return input.stats0 }
-    render_v2_core(mut input, mut scratch, mut ExactCapture.disabled())
+    let stats = render_v2_core(mut input, mut scratch, mut ExactCapture.disabled())
+    input.scratch = .Some(move scratch)
+    stats
 }
 
 /// Renders one deterministic v2 frame and additionally captures the exact
@@ -468,7 +472,9 @@ pub fn render_scene_v2_exact(mut input: RenderV2Input, mut capture: ExactCapture
     }
     let taken: Option<RenderV2Scratch> = std.mem.take(mut input.scratch)
     let .Some(scratch) = move taken else { return input.stats0 }
-    render_v2_core(mut input, mut scratch, mut capture)
+    let stats = render_v2_core(mut input, mut scratch, mut capture)
+    input.scratch = .Some(move scratch)
+    stats
 }
 
 

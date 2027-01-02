@@ -2108,6 +2108,8 @@ one geometry.
 
 Renders one deterministic v2 frame described by `input` into `input.fb`.
 
+The scratch is left in `input.scratch` so the next frame can reuse it.
+
 Fails with `RenderError.InvalidTarget` when provisioning scratch for an
 invalid `options.ssaa` or an oversized scaled target.
 

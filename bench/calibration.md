@@ -114,7 +114,7 @@ Comando: `blood bench --samples 30 --format=json` (30 muestras por bench).
 |---|---:|---:|---|
 | `B-SW-640` (`bench_cpu_canonical_640`) | p50 **15,94 ms**, p95 **16,73 ms**, 0 allocs, 0 copies | 33 ms / objetivo 16 ms | `Calibrado` |
 | `B-BENCH` (`bench_arena_insert_remove`) | **6,01 ns/iter**, 0 allocs | 1 000 000 ns/frame | `Calibrado` |
-| `B-TEST-TIME` (`blood test`, 1780 tests; medición con 1419) | **36,4 s** (medición Ola 4 con 1419 tests declarados: 240/1384 ejecutados, 1144 cacheados) | 10 min / 15 min | `Calibrado` |
+| `B-TEST-TIME` (`blood test`, 1781 tests; medición con 1419) | **36,4 s** (medición Ola 4 con 1419 tests declarados: 240/1384 ejecutados, 1144 cacheados) | 10 min / 15 min | `Calibrado` |
 | `B-ALLOC-HOT` (`bench_raster_640x360_10k`) | 0 allocs, 0 copies, p50 12,18 ms | 0 | ya `Calibrado` |
 
 `B-SW-640` queda `Calibrado` y no `Congelado`: la dispersión entre corridas
@@ -521,9 +521,16 @@ comprueba cada uno contra el test que lo originó:
 | Carta de materiales L2 (384×96) | `b768bbe39cc2b2c70f32202ece3f9136c72ac220dae7deb54715105708817d31` | `pkg/cherry3d/render/cpu/pbr_tests.blood` |
 | Carta procedural L10 | `5c671c084a758bb5fdf5a15b3919f2cb799dfd31912c9275527daaba8b1c2e3a` | `pkg/cherry3d/loaders/textures/procedural_tests.blood` |
 | Cornell box L7 (RGBA16F) | `d629e8d9a2ef360c7fefba7b21ba2fcc454b0daf282cee60ad259ddb3b055cf8` | `pkg/cherry3d/render/pt/denoise_tests.blood` |
-| Escena PBR L6 | `5a562a7528593faf0aa3e1f749f322f5259f765e0e67a7cbd81fea9eac364d7c` | `pkg/cherry3d/render/cpu/scene_render_v2_tests.blood` |
+| Escena PBR L6 | `421d65e81b0f996ca9cb196432df6dfd49eed642724a038d2342e7de8f6456bf` | `pkg/cherry3d/render/cpu/scene_render_v2_tests.blood` |
 | Título L11 | `f8e9ee54a66a8ea5e9088b199ee500746da619132ac49eb7fe77173e2a57db2c` | `pkg/cherry3d/video/compose_tests.blood` |
 | WAV sintetizado L11 | `3a02849fc7b13204e462f1a63a2548c0a69bd3039bb7e0c092a3f2cecc78c62f` | `pkg/cherry3d/video/audio_tests.blood` |
+
+El hash de «Escena PBR L6» cambió el 2 ene 2027 (antes `5a562a75…`). Su test
+devolvía antes de comparar porque `render_scene_v2` no devolvía el scratch; al
+arreglarlo, el render actual da `421d65e8…` en `--dev`, `--release` y
+`--release --guard`, igual con Blood 0.0.28 y 0.0.30. El arreglo no cambia el
+render; la causa probable de la diferencia es el cambio de `std.f32.sin`/`cos`
+de Blood 0.0.24 (como en el PT showcase), sin confirmar.
 
 ### Cobertura de las seis filas nuevas en `tools/check-budgets.sh`
 
