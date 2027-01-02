@@ -267,10 +267,10 @@ fn store_mask_hash(h: u64, word: u32) -> u64 {
     std.u64.mul_wide(h ^ word.to_u64(), 0x100000001b3u64).lo
 }
 
-/// Signature of everything chunk culling depends on: camera, canvas, layout
-/// and mesh transforms/visibility.
-fn store_mask_sig(s: MeshStore, si: [u32], frustum: cherry3d.render.Frustum,
-                  view: math.Mat4, stage: u64, gltf: bool) -> u64 {
+/// Signature of everything chunk culling depends on: camera state, canvas,
+/// layout and mesh transforms/visibility. The camera fields are hashed instead
+/// of the derived frustum and view so a moving camera pays only a few words.
+fn store_mask_sig(s: MeshStore, si: [u32], sf: [f32], stage: u64, gltf: bool) -> u64 {
     let h = store_mask_hash(0xcbf29ce484222325u64, s.state_ver.to_u32())
     let h = store_mask_hash(h, (s.state_ver >> 32u64).to_u32())
     let h = store_mask_hash(h, s.layout_ver)
@@ -279,19 +279,10 @@ fn store_mask_sig(s: MeshStore, si: [u32], frustum: cherry3d.render.Frustum,
     let h = store_mask_hash(h, if gltf { 1u32 } else { 0u32 })
     let h = store_mask_hash(h, si[I_CANVAS_W])
     let h = store_mask_hash(h, si[I_CANVAS_H])
-    let h = h
-    for plane in frustum.planes {
-        h = store_mask_hash(h, std.f32.to_bits(plane.n[0]))
-        h = store_mask_hash(h, std.f32.to_bits(plane.n[1]))
-        h = store_mask_hash(h, std.f32.to_bits(plane.n[2]))
-        h = store_mask_hash(h, std.f32.to_bits(plane.d))
-    }
-    let axes = [view.x_axis, view.y_axis, view.z_axis, view.w_axis]
-    for a in axes {
-        h = store_mask_hash(h, std.f32.to_bits(a.x))
-        h = store_mask_hash(h, std.f32.to_bits(a.y))
-        h = store_mask_hash(h, std.f32.to_bits(a.z))
-        h = store_mask_hash(h, std.f32.to_bits(a.w))
+    let i = F_CAM_YAW
+    while i <= F_ASPECT {
+        h = store_mask_hash(h, std.f32.to_bits(sf[i]))
+        i += 1u64
     }
     h
 }
@@ -309,8 +300,9 @@ pub fn store_emit_uploads(mut si: [u32], mut out: [u32], p: u64,
     cur
 }
 
-/// Signature of the transparent ordering inputs.
-fn store_glass_sig(s: MeshStore, si: [u32], view: math.Mat4, stage: u64, lost: bool,
+/// Signature of the transparent ordering inputs. `mask_sig` already carries
+/// the camera state, so only the extra ordering inputs are mixed here.
+fn store_glass_sig(s: MeshStore, si: [u32], stage: u64, lost: bool,
                    classic_depths: [f32], gltf: bool) -> u64 {
     let h = store_mask_hash(0xcbf29ce484222325u64, s.mask_sig.to_u32())
     let h = store_mask_hash(h, (s.mask_sig >> 32u64).to_u32())
@@ -324,13 +316,6 @@ fn store_glass_sig(s: MeshStore, si: [u32], view: math.Mat4, stage: u64, lost: b
     let h = store_mask_hash(h, si[I_GLTF_LOADED])
     let h = store_mask_hash(h, si[I_GLTF_DRAW_COUNT])
     let h = store_mask_hash(h, classic_depths.len().to_u32())
-    let axes = [view.x_axis, view.y_axis, view.z_axis, view.w_axis]
-    for a in axes {
-        h = store_mask_hash(h, std.f32.to_bits(a.x))
-        h = store_mask_hash(h, std.f32.to_bits(a.y))
-        h = store_mask_hash(h, std.f32.to_bits(a.z))
-        h = store_mask_hash(h, std.f32.to_bits(a.w))
-    }
     let i = 0u64
     while i < classic_depths.len() {
         h = store_mask_hash(h, std.f32.to_bits(classic_depths[i]))
@@ -395,7 +380,7 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
     // refreshed next frame, so this frame gathers through db as before.
     let direct_ok = s.records_ptr != 0u64 && si[I_STORE_PTR_STALE] == 0u32 && !s.ptr_stale
         && !gltf && s.layout_ver == ver_before
-    let sig = store_mask_sig(s, si, frustum, view, stage, gltf)
+    let sig = store_mask_sig(s, si, sf, stage, gltf)
     if !s.mask_valid || s.mask_sig != sig {
         s.mask_cache.clear()
         while s.mask_cache.len() < s.chunks.len() { s.mask_cache.push(0u64) }
@@ -565,7 +550,9 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
         g += 1u64
     }
     at = store_tied_runs(mut s, si, mut plan, mut db, at, gltf, frustum)
-    let glass_sig = store_glass_sig(s, si, view, stage, lost, classic_depths, gltf)
+    let glass_sig = if s.glass_chunks < s.chunks.len() {
+        store_glass_sig(s, si, stage, lost, classic_depths, gltf)
+    } else { 0u64 }
     let cache_hit = !gltf && s.glass_valid && s.glass_sig == glass_sig
     if cache_hit {
         for st in s.glass_steps {
