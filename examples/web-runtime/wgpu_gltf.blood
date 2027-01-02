@@ -188,15 +188,15 @@ fn wgpu_emit_gltf(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut ou
             du[DU_SKIN_INFO + s], 0u32)
         s += 1u64
     }
-    if si[I_SKIN_PAL_MATS] != 0u32 {
+    if si[I_SKIN_ACTIVE] != 0u32 {
         let n = si[I_CROWD_N].to_u64()
-        let pal_base = si[I_SKIN_PAL_BASE].to_u64()
+        let pal_base = si[I_SKIN_DB_BASE].to_u64()
         let base_s = 0u64
         let ss = 0u64
         while ss < si[I_GLTF_SKIN_COUNT].to_u64() {
             let jc = du[DU_SKIN_INFO + ss].to_u64()
-            p = emit_cmd(mut out, p, WG_BONES,
-                (pal_base + base_s * 16u64).to_u32(), (512u64 + base_s).to_u32(),
+            p = emit_cmd(mut out, p, WG_BONES_DB,
+                (pal_base + base_s * 64u64).to_u32(), (512u64 + base_s).to_u32(),
                 (n * jc).to_u32(), 0u32)
             base_s += n * jc
             ss += 1u64

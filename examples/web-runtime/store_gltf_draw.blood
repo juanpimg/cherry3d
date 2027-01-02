@@ -80,8 +80,10 @@ fn gltf_inst_uploads(mut si: [u32], mut out: [u32], from: u64, plan: StorePlan,
 }
 
 /// Node transform and skin of GLB draw `d` with a per-instance palette base.
-/// `enc` packs `staging_base << 7 | joints` for the `INST_BONES` shader.
-fn emit_pose_inst(df: [f32], du: [u32], mut out: [u32], from: u64, d: u64, enc: f32) -> u64 {
+/// `base_mat` indexes the combined GL light+bone texture; `jc` is the joint
+/// stride inside one instance's palette.
+fn emit_pose_inst(df: [f32], du: [u32], mut out: [u32], from: u64, d: u64,
+                  base_mat: u32, jc: u32) -> u64 {
     let doff = DU_DRAW_BASE + d * DU_DRAW_STRIDE
     let node = du[doff].to_u64()
     let skin = du[doff + 2u64]
@@ -98,35 +100,23 @@ fn emit_pose_inst(df: [f32], du: [u32], mut out: [u32], from: u64, d: u64, enc: 
     ])
     if skin != u32.MAX {
         let q = emit_1f(mut out, p, U_SKIN_FLAG, 1.0f32)
-        emit_1f(mut out, q, U_UV_PARAMS, enc)
+        emit_vec4(mut out, q, U_BONES, [base_mat.to_f32(), jc.to_f32(), 0.0f32, 0.0f32])
     } else {
         emit_1f(mut out, p, U_SKIN_FLAG, 0.0f32)
     }
 }
 
-/// Uploads the GL bone staging region (`total` matrices of four texels) to the
-/// float texture on unit 10.
-fn gl_upload_bones(mut out: [u32], p: u64, stage_word: u64, total: u64) -> u64 {
-    emit_cmd(mut out, p, OP_GPU, 8u32, stage_word.to_u32(), 4u32, total.to_u32())
-}
-
 /// Draws every caster into the shadow map.
-fn gltf_inst_shadow(mut si: [u32], mut df: [f32], du: [u32], db: [u8], mut out: [u32], from: u64,
+fn gltf_inst_shadow(mut si: [u32], df: [f32], du: [u32], mut out: [u32], from: u64,
                     casters: [StoreBatch], lvp: math.Mat4) -> u64 {
     let p = from
-    let per_on = si[I_SKIN_PAL_MATS] != 0u32
-    let stage_word = si[I_SKIN_PAL_BASE].to_u64() + si[I_SKIN_PAL_MATS].to_u64() * 16u64
-    if per_on {
-        let total = gl_stage_casters(si, mut df, du, db, casters, stage_word)
-        if total > 0u64 { p = gl_upload_bones(mut out, p, stage_word, total) }
-    }
-    let base = 0u64
+    let per_on = si[I_SKIN_ACTIVE] != 0u32
+    let base = si[I_SKIN_LIGHT_ROWS].to_u64() * 64u64
     for batch in casters {
         let d = gltf_batch_draw(batch)
         let skin = du[DU_DRAW_BASE + d * DU_DRAW_STRIDE + 2u64]
         let use_inst = per_on && skin != u32.MAX
         let jc = if use_inst { du[DU_SKIN_INFO + skin.to_u64()].to_u64() } else { 0u64 }
-        let enc = (base * 128u64 + jc).to_u32().to_f32()
         let prog = if use_inst { P_GLTF_INST_SKIN_SHADOW } else { P_GLTF_INST_SHADOW }
         p = gltf_inst_program(mut si, mut out, p, prog, si[I_SHADOW_FS_OFF],
             si[I_SHADOW_FS_LEN])
@@ -138,7 +128,7 @@ fn gltf_inst_shadow(mut si: [u32], mut df: [f32], du: [u32], db: [u8], mut out: 
             p = emit_mat4_n(mut out, p, CMD_LEN, U_VIEW_PROJ, lvp)
         }
         if use_inst {
-            p = emit_pose_inst(df, du, mut out, p, d, enc)
+            p = emit_pose_inst(df, du, mut out, p, d, base.to_u32(), jc.to_u32())
             base += batch.count.to_u64() * jc
         } else {
             p = emit_pose(df, du, mut out, p, d)
@@ -151,18 +141,13 @@ fn gltf_inst_shadow(mut si: [u32], mut df: [f32], du: [u32], db: [u8], mut out: 
 }
 
 /// Draws the visible instances into the view-normal target of the SSAO pass.
-fn gltf_inst_normals(mut si: [u32], sf: [f32], mut df: [f32], du: [u32], db: [u8], mut out: [u32],
+fn gltf_inst_normals(mut si: [u32], sf: [f32], df: [f32], du: [u32], mut out: [u32],
                      from: u64, plan: StorePlan, vp: math.Mat4, view: math.Mat4) -> u64 {
     let nf = I_POST_SH_BASE + SH_NORMAL_FS * I_POST_SH_STRIDE
     let p = from
     si[I_GL_PROGRAM] = u32.MAX
-    let per_on = si[I_SKIN_PAL_MATS] != 0u32
-    let stage_word = si[I_SKIN_PAL_BASE].to_u64() + si[I_SKIN_PAL_MATS].to_u64() * 16u64
-        + si[I_SKIN_DRAW_MATS].to_u64() * 16u64
-    if per_on {
-        let total = gl_stage_plan(si, mut df, du, db, plan, stage_word)
-        if total > 0u64 { p = gl_upload_bones(mut out, p, stage_word, total) }
-    }
+    let per_on = si[I_SKIN_ACTIVE] != 0u32
+    let base = (si[I_SKIN_LIGHT_ROWS].to_u64() + si[I_SKIN_SHADOW_ROWS].to_u64()) * 64u64
     let batches = Vec.new<(StoreBatch, u32, bool)>()
     for batch in plan.opaque {
         batches.push((batch, GLTF_INST_SLOT + gltf_batch_draw(batch).to_u32(), false))
@@ -173,14 +158,12 @@ fn gltf_inst_normals(mut si: [u32], sf: [f32], mut df: [f32], du: [u32], db: [u8
         if plan.glass[r] is .Run { batch } { batches.push((batch, STORE_SLOT_GLASS, true)) }
         r += 1u64
     }
-    let base = 0u64
     for entry in batches {
         let batch = entry.0
         let d = gltf_batch_draw(batch)
         let skin = du[DU_DRAW_BASE + d * DU_DRAW_STRIDE + 2u64]
         let use_inst = per_on && skin != u32.MAX
         let jc = if use_inst { du[DU_SKIN_INFO + skin.to_u64()].to_u64() } else { 0u64 }
-        let enc = (base * 128u64 + jc).to_u32().to_f32()
         let prog = if use_inst { P_GLTF_INST_SKIN_NORMAL } else { P_GLTF_INST_NORMAL }
         p = gltf_inst_program(mut si, mut out, p, prog, si[nf], si[nf + 1u64])
         if si[I_GL_PROGRAM] != prog {
@@ -193,7 +176,7 @@ fn gltf_inst_normals(mut si: [u32], sf: [f32], mut df: [f32], du: [u32], db: [u8
         p = emit_state_full_n(mut si, mut out, p, CMD_LEN, 0u32, 1u32,
             gltf_batch_cull(df, du, batch), 1u32)
         if use_inst {
-            p = emit_pose_inst(df, du, mut out, p, d, enc)
+            p = emit_pose_inst(df, du, mut out, p, d, base.to_u32(), jc.to_u32())
             base += batch.count.to_u64() * jc
         } else {
             p = emit_pose(df, du, mut out, p, d)
@@ -212,7 +195,7 @@ fn gltf_inst_normals(mut si: [u32], sf: [f32], mut df: [f32], du: [u32], db: [u8
 fn gltf_inst_surface(sf: [f32], mut si: [u32], df: [f32], du: [u32], mut out: [u32],
                      from: u64, batch: StoreBatch, slot: u32, upload: bool, linear: bool,
                      trans_pass: bool, vp: math.Mat4, lvp: math.Mat4, ld: math.Vec3,
-                     use_inst: bool, enc: f32) -> u64 {
+                     use_inst: bool, base_mat: u32, jc: u32) -> u64 {
     let mat = gltf_batch_mat(du, batch)
     let mf = DF_MAT_BASE + mat * DF_MAT_STRIDE
     let blend = if df[mf + 13u64] > 1.5f32 { 1u32 } else { 0u32 }
@@ -234,7 +217,7 @@ fn gltf_inst_surface(sf: [f32], mut si: [u32], df: [f32], du: [u32], mut out: [u
         gltf_batch_cull(df, du, batch), 1u32)
     let d = gltf_batch_draw(batch)
     if use_inst {
-        p = emit_pose_inst(df, du, mut out, p, d, enc)
+        p = emit_pose_inst(df, du, mut out, p, d, base_mat, jc)
         p = emit_pbr_material(si, df, du, mut out, p, d)
     } else {
         p = emit_pbr_surface(si, df, du, mut out, p, d)
@@ -253,16 +236,16 @@ fn gltf_inst_opaque(sf: [f32], mut si: [u32], df: [f32], du: [u32], mut out: [u3
                     lvp: math.Mat4, ld: math.Vec3) -> (u64, u64) {
     let p = from
     si[I_GL_PROGRAM] = u32.MAX
-    let per_on = si[I_SKIN_PAL_MATS] != 0u32
-    let base = 0u64
+    let per_on = si[I_SKIN_ACTIVE] != 0u32
+    let base = (si[I_SKIN_LIGHT_ROWS].to_u64() + si[I_SKIN_SHADOW_ROWS].to_u64()) * 64u64
     for batch in plan.opaque {
         let d = gltf_batch_draw(batch)
         let skin = du[DU_DRAW_BASE + d * DU_DRAW_STRIDE + 2u64]
         let use = per_on && skin != u32.MAX
         let jc = if use { du[DU_SKIN_INFO + skin.to_u64()].to_u64() } else { 0u64 }
-        let enc = (base * 128u64 + jc).to_u32().to_f32()
         p = gltf_inst_surface(sf, mut si, df, du, mut out, p, batch,
-            GLTF_INST_SLOT + d.to_u32(), false, linear, trans_pass, vp, lvp, ld, use, enc)
+            GLTF_INST_SLOT + d.to_u32(), false, linear, trans_pass, vp, lvp, ld,
+            use, base.to_u32(), jc.to_u32())
         if use { base += batch.count.to_u64() * jc }
     }
     for batch in plan.tied {
@@ -270,9 +253,8 @@ fn gltf_inst_opaque(sf: [f32], mut si: [u32], df: [f32], du: [u32], mut out: [u3
         let skin = du[DU_DRAW_BASE + d * DU_DRAW_STRIDE + 2u64]
         let use = per_on && skin != u32.MAX
         let jc = if use { du[DU_SKIN_INFO + skin.to_u64()].to_u64() } else { 0u64 }
-        let enc = (base * 128u64 + jc).to_u32().to_f32()
         p = gltf_inst_surface(sf, mut si, df, du, mut out, p, batch, STORE_SLOT_TIED, true,
-            linear, trans_pass, vp, lvp, ld, use, enc)
+            linear, trans_pass, vp, lvp, ld, use, base.to_u32(), jc.to_u32())
         if use { base += batch.count.to_u64() * jc }
     }
     (p, base)

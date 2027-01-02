@@ -703,6 +703,8 @@ const builders = {
   skinning_200: async (backend, spec) => skinningCase(backend, spec, 200, false),
   skinning_synced_50: async (backend, spec) => skinningCase(backend, spec, 50, true),
   skinning_synced_200: async (backend, spec) => skinningCase(backend, spec, 200, true),
+  skinning_60_50: async (backend, spec) => skinningCase(backend, spec, 50, false, 'skinHeavyGltf'),
+  skinning_60_200: async (backend, spec) => skinningCase(backend, spec, 200, false, 'skinHeavyGltf'),
   morph: async (backend, spec) => {
     const cherry = await cherryBase(backend, { n: 1, gltf: spec.morphGltf });
     const b = await threeBase(backend, 1);
@@ -970,8 +972,9 @@ async function crowdCase(backend, n, moving, transparent, variants, spec = {}, c
   const v = variants.includes(spec.variant) ? spec.variant : variants[0];
   return { cherry, three: crowdThreeVariant(await threeBase(backend, n), n, moving, transparent, v, cameraMoving), variant: v };
 }
-async function skinningCase(backend, spec, count, synced) {
-  const cherry = await cherryBase(backend, { n: count, gltf: spec.skinGltf });
+async function skinningCase(backend, spec, count, synced, gltfKey = 'skinGltf') {
+  const gltfUrl = spec[gltfKey] || spec.skinGltf;
+  const cherry = await cherryBase(backend, { n: count, gltf: gltfUrl });
   cherry.app.crowd(count, 0);
   cherry.app.si()[I_CROWD_PHASE] = (!synced && count > 1) ? 1 : 0;
   cherry.work = () => {
@@ -979,7 +982,7 @@ async function skinningCase(backend, spec, count, synced) {
     return { skeletons: p > 0 ? p : 1, instances: count };
   };
   const b = await threeBase(backend, count);
-  const g = await loadGltfScene(spec.skinGltf);
+  const g = await loadGltfScene(gltfUrl);
   const clip = g.animations?.[0];
   const duration = clip ? clip.duration : 1;
   const step = cherry.app.sf()[35] * 1.6 || 1.4, s = sideOf(count);

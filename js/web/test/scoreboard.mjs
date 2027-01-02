@@ -143,6 +143,10 @@ const CASES = [
     cause: 'comparación aparte con un solo esqueleto compartido en ambos motores', fixFile: 'examples/web-runtime/crowd.blood' },
   { id: 'skinning_synced_200', label: 'multitud sincronizada 200 personajes (mismo esqueleto)', kind: 'frame', animated: true, heavy: true,
     cause: 'comparación aparte con un solo esqueleto compartido en ambos motores', fixFile: 'examples/web-runtime/crowd.blood' },
+  { id: 'skinning_60_50', label: 'skinning 50 personajes (esqueleto 60 huesos, 5000 tri)', kind: 'frame', animated: true, heavy: true,
+    cause: 'paletas por instancia con esqueleto real de 60 huesos', fixFile: 'examples/web-runtime/skin_inst.blood' },
+  { id: 'skinning_60_200', label: 'skinning 200 personajes (esqueleto 60 huesos, 5000 tri)', kind: 'frame', animated: true, heavy: true,
+    cause: 'paletas por instancia con esqueleto real de 60 huesos', fixFile: 'examples/web-runtime/skin_inst.blood' },
   { id: 'morph', label: 'morph targets', kind: 'frame', animated: true,
     cause: 'evaluación de pesos morph en el vertex shader', fixFile: 'pkg/cherry3d/host.web/gl/pbr.blood' },
   { id: 'shadows', label: 'sombras (1 cascada / 1 shadow map 1024)', kind: 'frame', animated: false,
@@ -219,7 +223,7 @@ async function main() {
   let s = await openSession();
   const env = await s.evalJS('window.scoreEnvironment()');
   const SPEC = {
-    gltf: '/fx/heavy.glb', skinGltf: '/fx/skin.glb', morphGltf: '/fx/morph.glb',
+    gltf: '/fx/heavy.glb', skinGltf: '/fx/skin.glb', skinHeavyGltf: '/fx/skin60.glb', morphGltf: '/fx/morph.glb',
     bigtexGltf: '/fx/bigtex.glb',
     env: '/repo/films/showcase/assets/studio_small_09_1k.hdr',
     pbrGltf: '/repo/films/showcase/assets/DamagedHelmet.glb',

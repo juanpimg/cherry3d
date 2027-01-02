@@ -1,10 +1,70 @@
 namespace web_runtime
 
 // Per-instance crowd skinning: every GLB instance gets its own clip phase and
-// bone palette. Palettes live in a `df` region after the animation keys; the
-// sampling and palette matrix products use `std.simd.f32x4` and allocate
-// nothing per frame. With `I_CROWD_PHASE` off the old single-skeleton path is
-// untouched.
+// bone palette. Palettes live in `db` (growing with the scene, no per-frame
+// allocations) and use `std.simd.f32x4`; GL uploads one RGBA32F atlas shared
+// with the light/probe rows, WebGPU uploads a storage buffer. With
+// `I_CROWD_PHASE` off the old single-skeleton path is untouched.
+
+/// `si` word: 1 when per-instance palettes are active this frame.
+pub const I_SKIN_ACTIVE: u64 = 8343u64
+/// `si` word: clear error code (`85` = C3D-0085) when the palettes do not fit.
+pub const I_SKIN_ERROR: u64 = 8344u64
+/// `si` word: total matrices in the phase palette region.
+pub const I_SKIN_PAL_MATS: u64 = 8345u64
+/// `si` word: matrices one draw pass needs for per-instance skinning.
+pub const I_SKIN_DRAW_MATS: u64 = 8346u64
+/// `si` word: byte offset of the phase palette region in `db`.
+pub const I_SKIN_DB_BASE: u64 = 8347u64
+/// `si` word: light/probe atlas rows at the head of the GL bone texture.
+pub const I_SKIN_LIGHT_ROWS: u64 = 8348u64
+/// `si` word: rows reserved for the shadow staging block.
+pub const I_SKIN_SHADOW_ROWS: u64 = 8349u64
+/// `si` word: staged shadow matrices actually written.
+pub const I_SKIN_SHADOW_MATS: u64 = 8350u64
+/// `si` word: staged colour matrices actually written.
+pub const I_SKIN_COLOR_MATS: u64 = 8351u64
+/// `si` word: `(db - df)` in f32 words, written by `load.js` for `OP_GPU 8`.
+pub const I_DF_TO_DB_WORD: u64 = 8352u64
+/// `si` word: maximum bone matrices the WebGPU storage buffer accepts.
+pub const I_WG_MAX_BONES: u64 = 8353u64
+/// `si` word: byte offset of the GL combined light+bone texture in `db`.
+pub const I_SKIN_TEX_BASE: u64 = 8354u64
+/// `si` word: rows of the GL combined light+bone texture.
+pub const I_SKIN_TOTAL_ROWS: u64 = 8355u64
+
+/// `C3D-0085`: per-instance skin palettes do not fit the runtime memory or the
+/// backend texture/storage-buffer limits.
+const C3D_SKIN_PALETTES: u32 = 86u32
+/// Matrices per GL bone texture row (256 texels / 4 per matrix).
+const SKIN_TEX_ROW_MATS: u64 = 64u64
+/// Bytes per GL bone texture row (256 RGBA32F texels).
+const SKIN_TEX_ROW_BYTES: u64 = 4096u64
+/// WebGL2 guarantees MAX_TEXTURE_SIZE >= 2048 rows.
+const SKIN_TEX_MAX_ROWS: u64 = 2048u64
+/// Texture width in texels (same as the light and probe atlases).
+pub const SKIN_TEX_WIDTH: u32 = 256u32
+
+/// Column-major 4x4 product `a * b` inside `df`, written to `db` bytes.
+fn mat4_mul_to_db(df: [f32], a: u64, b: u64, mut db: [u8], dst: u64) {
+    let a0 = std.simd.f32x4.load_slice(df, a)
+    let a1 = std.simd.f32x4.load_slice(df, a + 4u64)
+    let a2 = std.simd.f32x4.load_slice(df, a + 8u64)
+    let a3 = std.simd.f32x4.load_slice(df, a + 12u64)
+    let c = 0u64
+    while c < 4u64 {
+        let bc = std.simd.f32x4.load_slice(df, b + c * 4u64)
+        let r = std.simd.f32x4.add(
+            std.simd.f32x4.add(
+                std.simd.f32x4.mul(a0, std.simd.f32x4.splat(std.simd.f32x4.lane(bc, 0u64))),
+                std.simd.f32x4.mul(a1, std.simd.f32x4.splat(std.simd.f32x4.lane(bc, 1u64)))),
+            std.simd.f32x4.add(
+                std.simd.f32x4.mul(a2, std.simd.f32x4.splat(std.simd.f32x4.lane(bc, 2u64))),
+                std.simd.f32x4.mul(a3, std.simd.f32x4.splat(std.simd.f32x4.lane(bc, 3u64)))))
+        std.simd.f32x4.store(r, mut db, dst + c * 16u64)
+        c += 1u64
+    }
+}
 
 /// Column-major 4x4 product `out = a * b` inside `df`, four floats per vector.
 /// `out` may alias `b`; `a` is loaded once before writing.
@@ -38,6 +98,20 @@ fn copy_f32_simd(mut df: [f32], dst: u64, src: u64, n: u64) {
     }
     while i < n {
         df[dst + i] = df[src + i]
+        i += 1u64
+    }
+}
+
+/// Copies `n` bytes inside `db` with four-lane loads/stores (tail scalar).
+fn copy_db_bytes(mut db: [u8], dst: u64, src: u64, n: u64) {
+    let i = 0u64
+    while i + 16u64 <= n {
+        let v = std.simd.f32x4.load(db, src + i)
+        std.simd.f32x4.store(v, mut db, dst + i)
+        i += 16u64
+    }
+    while i < n {
+        db[dst + i] = db[src + i]
         i += 1u64
     }
 }
@@ -163,30 +237,46 @@ pub fn skin_inst_base(si: [u32], du: [u32], skin: u64) -> u64 {
     base
 }
 
-/// Evaluates every crowd instance's palette at `t + i * duration / n`.
-/// Returns false (leaving the shared skeleton path active) when the phase mode
-/// is off, no skin exists or the `df` region cannot hold the palettes.
-pub fn gltf_animate_crowd(sf: [f32], mut si: [u32], mut df: [f32], du: [u32]) -> bool {
+/// Rows of the GL light/probe atlas that share the bone texture.
+pub fn skin_light_rows(si: [u32]) -> u64 {
+    let tile = si[I_LIGHT_TILE_ROWS].to_u64()
+    if si[I_GI_ENABLED] != 0u32 {
+        LIGHT_ROWS + tile + GI_ROWS.to_u64()
+    } else if si[I_LIGHT_COUNT] != 0u32 {
+        LIGHT_ROWS + tile
+    } else { 0u64 }
+}
+
+fn skin_fail(mut si: [u32]) -> bool {
+    si[I_SKIN_ERROR] = C3D_SKIN_PALETTES
+    si[I_SKIN_ACTIVE] = 0u32
+    si[I_SKIN_PAL_MATS] = 0u32
+    si[I_CROWD_PALETTES] = 1u32
+    si[I_SCENE_ERROR] = C3D_SKIN_PALETTES
+    false
+}
+
+/// Evaluates every crowd instance's palette at `t + i * duration / n` into
+/// `db`. Returns false when the phase mode is off; sets C3D-0085 when the
+/// requested palette set does not fit the memory or backend limits.
+pub fn gltf_animate_crowd(sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
+                          mut db: [u8]) -> bool {
     let n = si[I_CROWD_N].to_u64()
     let skin_count = si[I_GLTF_SKIN_COUNT].to_u64()
     let phase_on = si[I_CROWD_PHASE] != 0u32 && n > 1u64 && skin_count > 0u64
-        && si[I_LIGHT_COUNT] == 0u32 && si[I_LIGHT_CASCADES] == 0u32
-        && si[I_GI_ENABLED] == 0u32
     if !phase_on {
-        si[I_CROWD_PALETTES] = if skin_count > 0u64 { 1u32 } else { 0u32 }
+        si[I_SKIN_ACTIVE] = 0u32
+        si[I_SKIN_ERROR] = 0u32
         si[I_SKIN_PAL_MATS] = 0u32
+        si[I_CROWD_PALETTES] = if skin_count > 0u64 { 1u32 } else { 0u32 }
         return false
     }
-    let anim_end = if si[I_GLTF_ANIM_END] != 0u32 { si[I_GLTF_ANIM_END].to_u64() }
-        else { DF_ANIM_BASE }
-    let pal_base = (anim_end + 15u64) & (u64.MAX - 15u64)
     let total_mats = 0u64
     let s = 0u64
     while s < skin_count {
         total_mats += n * du[DU_SKIN_INFO + s].to_u64()
         s += 1u64
     }
-    // GL stages one copy per pass (shadow and colour); reserve both.
     let draw_mats = 0u64
     let draw_count = si[I_GLTF_DRAW_COUNT].to_u64()
     let d = 0u64
@@ -197,15 +287,46 @@ pub fn gltf_animate_crowd(sf: [f32], mut si: [u32], mut df: [f32], du: [u32]) ->
         }
         d += 1u64
     }
-    if pal_base + (total_mats + 2u64 * draw_mats) * 16u64 > DF_LIGHT_STATE {
-        si[I_CROWD_PALETTES] = 1u32
-        si[I_SKIN_PAL_MATS] = 0u32
-        return false
+    let light_rows = skin_light_rows(si)
+    let rows_each = (draw_mats + SKIN_TEX_ROW_MATS - 1u64) / SKIN_TEX_ROW_MATS
+    let gl = si[I_BACKEND] != BACKEND_WEBGPU
+    let tex_rows = if gl { light_rows + 2u64 * rows_each } else { 0u64 }
+    if gl && tex_rows > SKIN_TEX_MAX_ROWS { return skin_fail(mut si) }
+    if !gl {
+        let max_bones = si[I_WG_MAX_BONES].to_u64()
+        if max_bones != 0u64 && 512u64 + total_mats > max_bones {
+            return skin_fail(mut si)
+        }
     }
-    si[I_SKIN_PAL_BASE] = pal_base.to_u32()
+    let store_need = if store_exists(si) {
+        let st = store_open(mut si)
+        let need = 2u64 * st.len() * 64u64 + 128u64
+        store_close(mut si, move st)
+        need
+    } else { 2u64 * n * draw_count * 64u64 + 128u64 }
+    let pal_bytes = total_mats * 64u64
+    let tex_bytes = tex_rows * SKIN_TEX_ROW_BYTES
+    let need = pal_bytes + 16u64 + tex_bytes
+    let db_len = db.len()
+    if db_len < store_need + need + 64u64 { return skin_fail(mut si) }
+    let pal_base = (db_len - store_need - need) & (u64.MAX - 15u64)
+    let gi_limit = if si[I_GI_ENABLED] != 0u32 {
+        GI_DB_BASE + 8388608u64
+    } else { 0u64 }
+    let start_limit = si[I_GLTF_DB_USED].to_u64() + 2097152u64
+    let min_base = if start_limit > gi_limit { start_limit } else { gi_limit }
+    if pal_base < min_base { return skin_fail(mut si) }
+    let tex_base = (pal_base + pal_bytes + 15u64) & (u64.MAX - 15u64)
+    si[I_SKIN_ERROR] = 0u32
+    si[I_SKIN_ACTIVE] = 1u32
+    si[I_CROWD_PALETTES] = n.to_u32()
     si[I_SKIN_PAL_MATS] = total_mats.to_u32()
     si[I_SKIN_DRAW_MATS] = draw_mats.to_u32()
-    si[I_CROWD_PALETTES] = n.to_u32()
+    si[I_SKIN_DB_BASE] = pal_base.to_u32()
+    si[I_SKIN_LIGHT_ROWS] = light_rows.to_u32()
+    si[I_SKIN_SHADOW_ROWS] = rows_each.to_u32()
+    si[I_SKIN_TEX_BASE] = tex_base.to_u32()
+    si[I_SKIN_TOTAL_ROWS] = tex_rows.to_u32()
     let node_count = si[I_GLTF_NODE_COUNT].to_u64()
     let clip_count = si[I_GLTF_CLIP_COUNT]
     let clip = if clip_count > 0u32 { si[I_GLTF_CLIP] % clip_count } else { 0u32 }
@@ -248,9 +369,10 @@ pub fn gltf_animate_crowd(sf: [f32], mut si: [u32], mut df: [f32], du: [u32]) ->
             let j = 0u64
             while j < jc {
                 let node = du[DU_SKIN_JOINTS + ss * DU_SKIN_JOINTS_STRIDE + j].to_u64()
-                let dst = pal_base + (base_s + i * jc + j) * 16u64
-                mat4_mul_at(mut df, dst, DF_NODE_WORLD + node * 16u64,
-                    DF_SKIN_INV + (ss * DU_SKIN_JOINTS_STRIDE + j) * 16u64)
+                let dst = pal_base + (base_s + i * jc + j) * 64u64
+                mat4_mul_to_db(df, DF_NODE_WORLD + node * 16u64,
+                    DF_SKIN_INV + (ss * DU_SKIN_JOINTS_STRIDE + j) * 16u64,
+                    mut db, dst)
                 j += 1u64
             }
             base_s += n * jc
@@ -261,11 +383,10 @@ pub fn gltf_animate_crowd(sf: [f32], mut si: [u32], mut df: [f32], du: [u32]) ->
     true
 }
 
-/// Copies the phase palettes of the records in `batches` into the GL staging
-/// region `stage_word` in draw order; returns the staged matrix count.
-pub fn gl_stage_batches(si: [u32], mut df: [f32], du: [u32], db: [u8],
-                        batches: [StoreBatch], stage_word: u64) -> u64 {
-    let pal_base = si[I_SKIN_PAL_BASE].to_u64()
+/// Copies the phase palettes of `batches` into a GL staging block in `db`.
+fn gl_stage_batches_db(si: [u32], mut db: [u8], du: [u32], batches: [StoreBatch],
+                       dst_base: u64) -> u64 {
+    let pal_base = si[I_SKIN_DB_BASE].to_u64()
     let out = 0u64
     for batch in batches {
         if batch.geom < STORE_GLTF_GEOM { continue }
@@ -278,9 +399,9 @@ pub fn gl_stage_batches(si: [u32], mut df: [f32], du: [u32], db: [u8],
             let rec = batch.off + k * 64u64
             let phase = db_f32(db, rec + 52u64).to_u32().to_u64()
             let base_s = db_f32(db, rec + 56u64).to_u32().to_u64()
-            let src = pal_base + (base_s + phase * jc) * 16u64
-            let dst = stage_word + out * 16u64
-            copy_f32_simd(mut df, dst, src, jc * 16u64)
+            let src = pal_base + (base_s + phase * jc) * 64u64
+            let dst = dst_base + out * 64u64
+            copy_db_bytes(mut db, dst, src, jc * 64u64)
             out += jc
             k += 1u64
         }
@@ -288,19 +409,12 @@ pub fn gl_stage_batches(si: [u32], mut df: [f32], du: [u32], db: [u8],
     out
 }
 
-/// Copies the caster batches' phase palettes into a GL staging region.
-pub fn gl_stage_casters(si: [u32], mut df: [f32], du: [u32], db: [u8],
-                        casters: [StoreBatch], stage_word: u64) -> u64 {
-    gl_stage_batches(si, mut df, du, db, casters, stage_word)
-}
-
-/// Copies the colour plan's phase palettes into a GL staging region in the
-/// order opaque, tied and glass runs.
-pub fn gl_stage_plan(si: [u32], mut df: [f32], du: [u32], db: [u8],
-                     plan: StorePlan, stage_word: u64) -> u64 {
-    let total = gl_stage_batches(si, mut df, du, db, plan.opaque.view_of(), stage_word)
-    let total2 = gl_stage_batches(si, mut df, du, db, plan.tied.view_of(),
-        stage_word + total * 16u64)
+/// Copies the colour plan's phase palettes into a GL staging block in `db`.
+fn gl_stage_plan_db(si: [u32], mut db: [u8], du: [u32], plan: StorePlan,
+                    dst_base: u64) -> u64 {
+    let total = gl_stage_batches_db(si, mut db, du, plan.opaque.view_of(), dst_base)
+    let total2 = gl_stage_batches_db(si, mut db, du, plan.tied.view_of(),
+        dst_base + total * 64u64)
     let out = total + total2
     let runs = Vec.new<StoreBatch>()
     let r = 0u64
@@ -308,7 +422,32 @@ pub fn gl_stage_plan(si: [u32], mut df: [f32], du: [u32], db: [u8],
         if plan.glass[r] is .Run { batch } { runs.push(batch) }
         r += 1u64
     }
-    let total3 = gl_stage_batches(si, mut df, du, db, runs.view_of(),
-        stage_word + out * 16u64)
+    let total3 = gl_stage_batches_db(si, mut db, du, runs.view_of(),
+        dst_base + out * 64u64)
     out + total3
+}
+
+/// Builds the GL combined light+shadow+colour texture staging in `db`.
+pub fn gl_skin_prepare(mut si: [u32], df: [f32], du: [u32], mut db: [u8],
+                       plan: Option<StorePlan>, casters: [StoreBatch]) {
+    if si[I_SKIN_ACTIVE] == 0u32 || si[I_BACKEND] == BACKEND_WEBGPU { return }
+    let tex_base = si[I_SKIN_TEX_BASE].to_u64()
+    let light_rows = si[I_SKIN_LIGHT_ROWS].to_u64()
+    let rows_each = si[I_SKIN_SHADOW_ROWS].to_u64()
+    let light_floats = light_rows * SKIN_TEX_WIDTH.to_u64() * 4u64
+    let i = 0u64
+    while i < light_floats {
+        let v = std.simd.f32x4.load_slice(df, DF_LIGHT_TEX + i)
+        std.simd.f32x4.store(v, mut db, tex_base + i * 4u64)
+        i += 4u64
+    }
+    let shadow_base = tex_base + light_rows * SKIN_TEX_ROW_BYTES
+    let shadow_mats = gl_stage_batches_db(si, mut db, du, casters, shadow_base)
+    let color_base = tex_base + (light_rows + rows_each) * SKIN_TEX_ROW_BYTES
+    let color_mats = match plan {
+        .Some(made) => gl_stage_plan_db(si, mut db, du, made, color_base),
+        .None => 0u64,
+    }
+    si[I_SKIN_SHADOW_MATS] = shadow_mats.to_u32()
+    si[I_SKIN_COLOR_MATS] = color_mats.to_u32()
 }

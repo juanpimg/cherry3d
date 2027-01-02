@@ -122,6 +122,8 @@ pub const WG_SSR_UNIFORM: u32 = 83u32
 pub const WG_SSR_DRAW: u32 = 84u32
 /// Upload the 19-row RGBA32F SH probe atlas to a storage buffer.
 pub const WG_GI_UPLOAD: u32 = 85u32
+/// Upload `c` bone matrices from `db`+`a` to palette `b` (per-instance crowd).
+pub const WG_BONES_DB: u32 = 86u32
 
 /// `WG_MATERIAL_TEX` inline: six images, sRGB flags and samplers.
 pub const WG_MATERIAL_TEX_WORDS: u64 = 18u64

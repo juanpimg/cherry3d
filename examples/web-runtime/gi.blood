@@ -11,13 +11,13 @@ const GI_N: u32 = 8u32
 /// Total probes in the grid.
 const GI_PROBES: u32 = 512u32
 /// Width of the atlas in texels (9 SH coefficients per probe, 28 probes/row).
-const GI_W: u32 = 256u32
+pub const GI_W: u32 = 256u32
 /// Probes packed per atlas row.
 const GI_PPR: u32 = 28u32
 /// Atlas rows needed for all probes.
-const GI_ROWS: u32 = 19u32
+pub const GI_ROWS: u32 = 19u32
 /// Reserved `db` base for generated GI PBR variants (32 MiB, past shaders/prims).
-const GI_DB_BASE: u64 = 33554432u64
+pub const GI_DB_BASE: u64 = 33554432u64
 /// Deterministic sphere samples used to project SH.
 const GI_DIRS: u64 = 64u64
 

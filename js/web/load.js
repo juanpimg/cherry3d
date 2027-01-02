@@ -83,6 +83,10 @@ export async function load(k, wasmUrl, envUrl, glbUrl) {
     let earlyPrewarm = false;
     const bytes = () => new Uint8Array(x.memory.buffer);
     const words = () => new Uint32Array(x.memory.buffer);
+    const syncDbWord = () => {
+        words()[(a[2] >>> 2) + 8352] = ((a[12] >>> 0) - (a[8] >>> 0)) >>> 2;
+    };
+    syncDbWord();
     // `si` word where Blood and the codecs report the `db` size they need.
     const need = () => (a[2] >>> 2) + 8209;
     const fetched = async url => new Uint8Array(await (await fetch(url)).arrayBuffer());
@@ -97,6 +101,7 @@ export async function load(k, wasmUrl, envUrl, glbUrl) {
         x.blood_free(a[12], a[13]);
         a[12] = at;
         a[13] = n;
+        syncDbWord();
     };
     k.c = (op, input, length, output, capacity, aux) => {
         // A codec is ready when its sidecar is loaded or its work is already done.

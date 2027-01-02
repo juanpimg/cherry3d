@@ -131,6 +131,97 @@ function makeSkinGlb() {
     buffers: [{ byteLength: parts.reduce((s, x) => s + x.length, 0) }], bufferViews: views, accessors };
   return makeGlb(json, Buffer.concat(parts));
 }
+/** Own deterministic 60-bone, 4-part, 5000-triangle skinned fixture (no
+ *  third-party data; generated here under the repository licence). */
+function makeSkinHeavyGlb() {
+  const parts = [], views = [], accessors = [];
+  const addRaw = b => {
+    views.push({ buffer: 0, byteOffset: parts.reduce((s, x) => s + x.length, 0),
+      byteLength: b.length });
+    parts.push(b); return views.length - 1;
+  };
+  const addAcc = (view, type, count, comp, extra = {}) => {
+    accessors.push({ bufferView: view, componentType: comp, count, type, ...extra });
+    return accessors.length - 1;
+  };
+  const joints = 60;
+  const nodes = [{ name: 'Body', mesh: 0, skin: 0, children: [1] }];
+  for (let i = 0; i < joints; i++) {
+    const n = { name: 'Bone' + i, translation: i === 0 ? [0, -1.5, 0] : [0, 0.05, 0] };
+    if (i + 1 < joints) n.children = [i + 2];
+    nodes.push(n);
+  }
+  const ibm = new Float32Array(joints * 16);
+  for (let j = 0; j < joints; j++) {
+    ibm[j * 16] = 1; ibm[j * 16 + 5] = 1; ibm[j * 16 + 10] = 1; ibm[j * 16 + 15] = 1;
+    ibm[j * 16 + 13] = 1.5 - 0.05 * j;
+  }
+  const vibm = addRaw(Buffer.from(ibm.buffer));
+  const aIbm = addAcc(vibm, 'MAT4', joints, 5126);
+  const prims = [];
+  const seg = 25, ring = 25;
+  const centers = [[0, 0.1, 0, 0.55, 0.8, 0.35], [0, 1.05, 0, 0.32, 0.32, 0.32],
+    [-0.85, 0.1, 0, 0.18, 0.55, 0.18], [0.85, 0.1, 0, 0.18, 0.55, 0.18]];
+  for (const [cx, cy, cz, sx, sy, sz] of centers) {
+    const p = [], nrm = [], uv = [], jn = [], wt = [], idx = [];
+    for (let y = 0; y <= ring; y++) {
+      const phi = y / ring * Math.PI;
+      for (let x = 0; x <= seg; x++) {
+        const th = x / seg * Math.PI * 2;
+        const nx = Math.sin(phi) * Math.cos(th), ny = Math.cos(phi), nz = Math.sin(phi) * Math.sin(th);
+        p.push(cx + nx * sx, cy + ny * sy, cz + nz * sz);
+        const nl = Math.hypot(nx / sx, ny / sy, nz / sz) || 1;
+        nrm.push(nx / sx / nl, ny / sy / nl, nz / sz / nl);
+        uv.push(x / seg, y / ring);
+        const f = Math.min(joints - 1, Math.max(0, (cy + ny * sy + 1.5) / 0.05));
+        const j0 = Math.floor(f), j1 = Math.min(j0 + 1, joints - 1), t = f - j0;
+        jn.push(j0, j1, 0, 0); wt.push(1 - t, t, 0, 0);
+      }
+    }
+    for (let y = 0; y < ring; y++) for (let x = 0; x < seg; x++) {
+      const a = y * (seg + 1) + x, b = a + seg + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+    const vc = p.length / 3;
+    const vp = addRaw(Buffer.from(new Float32Array(p).buffer));
+    const vn = addRaw(Buffer.from(new Float32Array(nrm).buffer));
+    const vu = addRaw(Buffer.from(new Float32Array(uv).buffer));
+    const vj = addRaw(Buffer.from(new Uint8Array(jn).buffer));
+    const vw = addRaw(Buffer.from(new Float32Array(wt).buffer));
+    const vi = addRaw(Buffer.from(new Uint16Array(idx).buffer));
+    const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+    for (let k = 0; k < p.length; k += 3) for (let a = 0; a < 3; a++) {
+      mn[a] = Math.min(mn[a], p[k + a]); mx[a] = Math.max(mx[a], p[k + a]);
+    }
+    prims.push({ attributes: {
+      POSITION: addAcc(vp, 'VEC3', vc, 5126, { min: mn, max: mx }),
+      NORMAL: addAcc(vn, 'VEC3', vc, 5126),
+      TEXCOORD_0: addAcc(vu, 'VEC2', vc, 5126),
+      JOINTS_0: addAcc(vj, 'VEC4', vc, 5121),
+      WEIGHTS_0: addAcc(vw, 'VEC4', vc, 5126) },
+      indices: addAcc(vi, 'SCALAR', idx.length, 5123), material: 0 });
+  }
+  const vtime = addRaw(Buffer.from(new Float32Array([0, 1]).buffer));
+  const aTime = addAcc(vtime, 'SCALAR', 2, 5126, { min: [0], max: [1] });
+  const samplers = [], channels = [];
+  for (let j = 0; j < joints; j++) {
+    const ang = 0.35 + 0.15 * Math.sin(j * 0.9);
+    const ax = Math.sin(j * 0.7), ay = Math.cos(j * 0.7), az = 0.3;
+    const al = Math.hypot(ax, ay, az) || 1;
+    const s = Math.sin(ang / 2);
+    const q = [ax / al * s, ay / al * s, az / al * s, Math.cos(ang / 2)];
+    const vq = addRaw(Buffer.from(new Float32Array([0, 0, 0, 1, ...q]).buffer));
+    const aQ = addAcc(vq, 'VEC4', 2, 5126);
+    samplers.push({ input: aTime, output: aQ, interpolation: 'LINEAR' });
+    channels.push({ sampler: j, target: { node: j + 1, path: 'rotation' } });
+  }
+  const json = { asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes,
+    meshes: [{ primitives: prims }], skins: [{ inverseBindMatrices: aIbm, joints: Array.from({ length: joints }, (_, i) => i + 1) }],
+    animations: [{ samplers, channels }],
+    materials: [{ doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [0.82, 0.42, 0.18, 1], metallicFactor: 0, roughnessFactor: 0.75 } }],
+    buffers: [{ byteLength: parts.reduce((s, x) => s + x.length, 0) }], bufferViews: views, accessors };
+  return makeGlb(json, Buffer.concat(parts));
+}
 function makeMorphGlb() {
   const parts = [], views = [], accessors = [];
   const prim = makeBoxPrimitive(parts, views, accessors);
@@ -172,7 +263,7 @@ function makeBigTexGlb(size = 2048) {
 /** Writes the GLB fixtures the scoreboard and the device bench share. */
 export function writeFixtures(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const files = { heavy: makeHeavyGlb(), skin: makeSkinGlb(), morph: makeMorphGlb(), bigtex: makeBigTexGlb() };
+  const files = { heavy: makeHeavyGlb(), skin: makeSkinGlb(), skin60: makeSkinHeavyGlb(), morph: makeMorphGlb(), bigtex: makeBigTexGlb() };
   for (const [k, v] of Object.entries(files)) {
     const p = path.join(dir, k + '.glb');
     if (!fs.existsSync(p) || !fs.readFileSync(p).equals(v)) fs.writeFileSync(p, v);

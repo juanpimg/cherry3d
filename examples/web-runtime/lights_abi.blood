@@ -11,11 +11,11 @@ const LIGHT_STRIDE: u64 = 16u64
 /// Base of the light state table in `df` (16 f32 per light).
 const DF_LIGHT_STATE: u64 = 70000u64
 /// Base of the RGBA32F light/tile texture data in `df`.
-const DF_LIGHT_TEX: u64 = 76000u64
+pub const DF_LIGHT_TEX: u64 = 76000u64
 /// Width of the light/tile texture in texels (one texel per light per row).
-const LIGHT_TEX_W: u32 = 256u32
+pub const LIGHT_TEX_W: u32 = 256u32
 /// Number of 256-texel rows holding light parameters.
-const LIGHT_ROWS: u64 = 4u64
+pub const LIGHT_ROWS: u64 = 4u64
 /// Maximum number of tile rows after the light parameter rows.
 const MAX_TILE_ROWS: u32 = 48u32
 /// Smallest screen tile edge in device pixels; it doubles for huge buffers.
