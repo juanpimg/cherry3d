@@ -223,6 +223,24 @@ test "post: SSAO horizon normalization matches in GLSL and WGSL" {
     }
 }
 
+test "post: bloom uses bilinear 3x3/13-tap reads and 2-read up/composite" {
+    provide { std.sys.Host } {
+        let down = cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_DOWN
+        assert down.contains("const float oa = 1.182425;")
+        let wide = cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_DOWN_WIDE
+        assert wide.contains("0.13340673")
+        let up = cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_UP
+        assert up.contains("texture(bmap, (vec2(o) + 0.5) / ds)")
+        let comp = cherry3d.host.web.gl.GLSL_WEB_POST_BLOOM_COMP
+        assert comp.contains("texture(nmap, (vec2(o) + 0.5) / ds)")
+        let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
+        let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+        assert wgsl.contains("0.13340673")
+        assert wgsl.contains("sample_gl(t0, (vec2f(o) + 0.5) / ds)")
+        assert wgsl.contains("sample_gl(t1, (vec2f(o) + 0.5) / ds)")
+    }
+}
+
 test "post: FXAA flag emits its program and one extra full-screen pass" {
     let (sf, si, ev, out) = post_test_state()
     let mut_sf = sf

@@ -65,7 +65,16 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 // stream. `owned` holds what `dispose` must destroy. `null` without WebGPU.
 async function openDevice(sources) {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-  const device = await adapter?.requestDevice().catch(() => null);
+  if (!adapter) return null;
+  let rg11 = false;
+  let device = null;
+  if (adapter.features.has('rg11b10ufloat-renderable')) {
+    try {
+      device = await adapter.requestDevice({ requiredFeatures: ['rg11b10ufloat-renderable'] });
+      rg11 = true;
+    } catch {}
+  }
+  if (!device) device = await adapter.requestDevice().catch(() => null);
   if (!device) return null;
   device.addEventListener('uncapturederror', e => console.error('cherry3d webgpu:', e.error.message));
   const V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
@@ -143,7 +152,7 @@ async function openDevice(sources) {
     postPipelines: new Map(), postGroups: new Map(), postTargets: new Map(),
     ssrGroups: new Map(), ssrPipelines: new Map(),
     partBuf: [null, null], partIndex: 0, partPipelines: new Map(), effects: {}, effectModules: {},
-    groups: {},
+    groups: {}, rg11,
   };
   gpu.shaders = sources.map(code => device.createShaderModule({ code }));
   const own = object => (gpu.owned.add(object), object);
@@ -623,10 +632,11 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
       gpu.postGroups.clear();
     }
     const msaa = !!(flags & 1), depth = !!(flags & 2);
-    const t = { w, h, flags };
+    const fmt = (flags & 4) && gpu.rg11 ? 'rg11b10ufloat' : HDR;
+    const t = { w, h, flags, format: fmt };
     const fb = GPUTextureUsage.RENDER_ATTACHMENT;
     const tb = GPUTextureUsage.TEXTURE_BINDING;
-    t.color = gpu.texture({ size: [w, h], format: HDR, usage: fb | (msaa ? 0 : tb) });
+    t.color = gpu.texture({ size: [w, h], format: fmt, usage: fb | (msaa ? 0 : tb) });
     t.depth = depth ? gpu.texture({ size: [w, h], format: DEPTH, usage: fb | (msaa ? 0 : tb) }) : null;
     if (msaa) {
       t.msColor = gpu.texture({ size: [w, h], format: HDR, sampleCount: 4, usage: fb });
@@ -820,7 +830,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
           }
           return gpu.depth;
         })();
-        curFmt = target ? HDR : format;
+        curFmt = target ? (target.format || HDR) : format;
         postActive = !!target;
         passSamples = target?.msColor ? 4 : 1;
         passDepth = true;
@@ -836,7 +846,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
         }
       } else if (op === WG_POST_PASS) {
         const target = a ? gpu.postTargets.get(a) : null;
-        curFmt = target ? HDR : format;
+        curFmt = target ? (target.format || HDR) : format;
         passSamples = target?.msColor ? 4 : 1;
         passDepth = !!target?.depth;
         open({ colorAttachments: [{ view: target ? (target.msColor || target.color).createView()
