@@ -13,6 +13,8 @@ struct DrawRec {
     blend: u32
     depth: f32
     index_count: u32
+    /// `I_MESH_PBR_BASE` word of the mesh.
+    pbr: u32
 }
 
 /// End of the command stream: `OUT_DRAWS` while draw records share the buffer.
@@ -68,7 +70,7 @@ fn write_draw_record(mut out: [u32], index: u64, d: DrawRec) {
     let c = 0u64
     while c < 4u64 { out[o + 25u64 + c] = std.f32.to_bits(d.color[c]); c += 1u64 }
     out[o + 29u64] = d.mesh_id
-    out[o + 30u64] = d.blend
+    out[o + 30u64] = d.blend | d.pbr
     out[o + 31u64] = d.geom_id
 }
 
@@ -157,6 +159,21 @@ fn emit_end(mut si: [u32], mut out: [u32], p: u64) {
 fn emit_classic(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, d: DrawRec,
                 k: u64) -> u64 {
     let cur = emit_state(mut si, mut out, p, d.blend, if d.blend == 0u32 { 1u32 } else { 0u32 })
+    if d.pbr != 0u32 {
+        if si[I_GL_PROGRAM] != P_STD {
+            si[I_GL_PROGRAM] = P_STD
+            cur = emit_cmd(mut out, cur, OP_PROGRAM, P_STD, 0u32, 0u32, 0u32)
+        }
+        cur = emit_vec4(mut out, cur, U_PBR_PARAMS, [
+            ((d.pbr >> 16u32) & 255u32).to_f32() / 255.0f32,
+            ((d.pbr >> 8u32) & 255u32).to_f32() / 255.0f32,
+            if post_active(si) { 1.0f32 } else { 0.0f32 }, 0.0f32,
+        ])
+    } else if si[I_GL_PROGRAM] == P_STD {
+        let prog0 = simple_program(si)
+        si[I_GL_PROGRAM] = prog0
+        cur = emit_cmd(mut out, cur, OP_PROGRAM, prog0, 0u32, 0u32, 0u32)
+    }
     cur = emit_upload(mut sf, mut si, mut out, cur, d.geom_id)
     let key = si[I_GEOM_ARRAY_SLOT_BASE + d.geom_id.to_u64()] * 64u32
         + si[I_GEOM_INDEX_SLOT_BASE + d.geom_id.to_u64()]
@@ -175,6 +192,36 @@ fn emit_classic(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, d: DrawRec
         if si[I_GEOM_U16_BASE + d.geom_id.to_u64()] != 0u32 { 2u32 } else { 4u32 })
     write_draw_record(mut out, k, d)
     cur
+}
+
+/// Program of the flat-colour meshes of this frame.
+fn simple_program(si: [u32]) -> u32 {
+    if si[I_LIGHT_COUNT] != 0u32 || si[I_LIGHT_CASCADES] != 0u32 { P_SIMPLE_LIT }
+    else if post_active(si) { P_SIMPLE } else { 0u32 }
+}
+
+/// Defines the standard material program on first use and sets the uniforms
+/// that hold for the whole frame; each draw then only selects it.
+fn std_prepare(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, vp: math.Mat4,
+               eye: math.Vec3) -> u64 {
+    let cur = p
+    if si[I_STD_PROG_READY] == 0u32 {
+        cur = emit_program_def(mut out, cur, P_STD, si[I_LIGHT_VS_OFF], si[I_LIGHT_VS_LEN],
+            si[I_STD_FS_OFF], si[I_STD_FS_LEN])
+        si[I_STD_PROG_READY] = 1u32
+    }
+    si[I_GL_PROGRAM] = P_STD
+    cur = emit_cmd(mut out, cur, OP_PROGRAM, P_STD, 0u32, 0u32, 0u32)
+    cur = store_lights(mut out, cur, sf, vp)
+    cur = store_vec3(mut out, cur, U_CAMERA_POS, [eye.x, eye.y, eye.z, 0.0f32])
+    // Written even without lights: the program keeps its uniforms.
+    cur = emit_vec4(mut out, cur, U_LIGHT_TILE_PARAMS, [
+        si[I_LIGHT_TILE_X].to_f32(), si[I_LIGHT_TILE_Y].to_f32(),
+        si[I_LIGHT_TILE_PX].to_f32(), si[I_LIGHT_COUNT].to_f32(),
+    ])
+    si[I_LIGHT_PROG] = u32.MAX
+    si[I_LIGHT_SHADOW_PROG] = u32.MAX
+    lights_shadow_uniforms(mut si, mut out, cur, P_STD)
 }
 
 /// The world ray of the last click, from the near plane.
@@ -294,6 +341,7 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
                     blend,
                     depth: -vp_pos.z,
                     index_count: lod_index_count(si, geom),
+                    pbr: si[I_MESH_PBR_BASE + i.to_u64()],
                 }
                 if blend == 0u32 { opaques.push(rec) } else { trans.push(rec) }
             }
@@ -389,7 +437,7 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
     }
     if webgpu {
         return wgpu_emit_meshes(mut sf, mut si, mut out, mut db, opaques, trans, vp_post,
-            proj_post, vp, view, plan, shadow_casters.view_of())
+            proj_post, vp, view, eye, plan, shadow_casters.view_of())
     }
     let p = if si[I_LIGHT_FLAGS] != 0u32 {
         lights_shadow_simple_with(mut sf, mut si, mut out, p, si[I_LIGHT_FLAGS],
@@ -462,8 +510,11 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
     if si[I_LIGHT_FLAGS] != 0u32 {
         cur = emit_cmd(mut out, cur, OP_BIND_SHADOW_TEX, 8u32, 0u32, 0u32, 0u32)
     }
-    let prog0 = if si[I_LIGHT_COUNT] != 0u32 || si[I_LIGHT_CASCADES] != 0u32 { P_SIMPLE_LIT }
-        else if post_on { P_SIMPLE } else { 0u32 }
+    let has_std = false
+    for d in opaques { if d.pbr != 0u32 { has_std = true } }
+    for d in trans { if d.pbr != 0u32 { has_std = true } }
+    if has_std { cur = std_prepare(mut sf, mut si, mut out, cur, vp_post, eye) }
+    let prog0 = simple_program(si)
     if si[I_GL_PROGRAM] != prog0 {
         si[I_GL_PROGRAM] = prog0
         cur = emit_cmd_n(mut out, cur, cmd_cap(out), OP_PROGRAM, prog0, 0u32, 0u32, 0u32)

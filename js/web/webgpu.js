@@ -33,7 +33,7 @@ const OP_UPLOAD = 4, OP_UPLOAD_REF = 12, WG_FRAME = 41, WG_RECORDS = 42, WG_PASS
   WG_SSR_UNIFORM = 83, WG_SSR_DRAW = 84, WG_GI_UPLOAD = 85, WG_BONES_DB = 86;
 const RECORD_BYTES = 128, MATERIAL_BYTES = 256, BONE_BYTES = 8 * 64 * 64;
 const BLEND = 1, DEPTH_WRITE = 2, CULL = 4, SHADOW = 8, LINEAR = 16, NORMAL = 32,
-  LIT = 64, TILED = 128, INDIRECT = 256, VARIANT_SHIFT = 8, PSHADOW = 1 << 25;
+  LIT = 64, TILED = 128, INDIRECT = 256, VARIANT_SHIFT = 8, PSHADOW = 1 << 25, STD = 1 << 26;
 const SHADOW_ATLAS = 1024, SHADOW_SLOTS = 12, SHADOW_STRIDE = 512;
 const INDIRECT_STRIDE = 32, STORE_RECORD = 64, ZERO_VP = new Uint32Array(16);
 const SHADER_MESH = 0, SHADER_PBR = 1, SHADER_POST = 3, SHADER_CULL = 4, SHADER_HIZ = 5, SHADER_MESH_SHADOW = 6;
@@ -658,7 +658,8 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
                     withDepth = true) => {
     const indirect = (flags & INDIRECT) !== 0;
     const lit = (flags & LIT) !== 0;
-    const flat = shader === SHADER_MESH && !(flags & (LIT | LINEAR | NORMAL | SHADOW));
+    const flat = shader === SHADER_MESH && !(flags & (LIT | LINEAR | NORMAL | SHADOW | STD));
+    const std = shader === SHADER_MESH && !!(flags & STD);
     const gi = shader === SHADER_PBR && !(flags & SHADOW)
       && u32[(state.si >>> 2) + 11050] !== 0 && !!gpu.effectModules.gi;
     const key = `${shader},${gi ? 1 : 0},${flags},${stride},${layout},${samples},${targetFormat},${withDepth}`;
@@ -693,12 +694,12 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
         : kind === 'litShadow' ? { LIT: lit ? 1 : 0 } : undefined;
     const fragment = kind === 'shadow' || kind === 'litShadow' || kind === 'meshShadow' ? undefined : {
       module,
-      entryPoint: flat ? 'fs_flat'
+      entryPoint: flat ? 'fs_flat' : std ? (flags & LINEAR ? 'fs_std_linear' : 'fs_std')
         : (flags & NORMAL ? 'fs_normal' : (flags & LINEAR ? 'fs_linear' : 'fs')),
       targets: [{ format: target, blend }],
       constants,
     };
-    const entryPoint = kind === 'meshShadow' ? 'vs_shadow' : kind === 'mesh'
+    const entryPoint = std ? 'vs_std' : kind === 'meshShadow' ? 'vs_shadow' : kind === 'mesh'
       ? (flat ? (indirect ? 'vs_indirect_flat' : instanced ? 'vs_inst_flat' : 'vs_flat')
         : (indirect ? 'vs_indirect' : instanced ? 'vs_inst' : 'vs'))
       : kind === 'litShadow' ? (instanced ? 'vs_inst_shadow_lit' : 'vs_shadow_lit')

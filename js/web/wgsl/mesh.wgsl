@@ -8,7 +8,7 @@
 // affine model in three and colour/draw index in the fourth.
 struct Frame {
     vp: mat4x4f, light_dir: vec4f, light_color: vec4f, ambient: vec4f, view: mat4x4f,
-    tpar: vec4f, screen: vec4f, ssr_rough: f32, pad: vec3f,
+    tpar: vec4f, screen: vec4f, ssr_rough: f32, eye_x: f32, eye_y: f32, eye_z: f32,
 };
 struct Draw { model: mat4x4f, n: array<f32, 9>, color: array<f32, 4>, mesh: u32, blend: u32, geom: u32 };
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -205,10 +205,9 @@ fn lit_cascade_sample(world: vec3f, c: i32) -> f32 {
     return lit_shadow_pcf(shadow_vp[c] * vec4f(world, 1.0), vec2f(f32(c) * 0.5, 0.0),
         0.5, shadow_par[0].x);
 }
-fn lit_directional_shadow(world: vec3f) -> f32 {
+fn lit_directional_shadow(world: vec3f, cp: vec3f) -> f32 {
     if shadow_par[1].z < 0.5 || shadow_par[0].w < 0.5 { return 1.0; }
-    // GL's simple lit program leaves `cp` at its zero default.
-    let depth = dot(world, shadow_par[4].xyz) / shadow_par[4].w;
+    let depth = dot(world - cp, shadow_par[4].xyz) / shadow_par[4].w;
     let s0 = lit_cascade_sample(world, 0);
     if shadow_par[1].z < 1.5 { return s0; }
     let split = shadow_par[1].x;
@@ -297,7 +296,7 @@ fn lit_color(v: V, frag: vec2f) -> vec3f {
     let n = normalize(v.normal);
     let d = max(dot(n, normalize(frame.light_dir.xyz)), 0.0);
     var lit = frame.ambient.rgb + frame.light_color.rgb * d
-            * lit_directional_shadow(v.world);
+            * lit_directional_shadow(v.world, vec3f(0.0)); // GL leaves `cp` at zero here.
     lit += lit_all(v.world, n, frag);
     return srgb(clamp(v.color.rgb * lit, vec3f(0.0), vec3f(1.0)));
 }
@@ -309,6 +308,123 @@ fn lit_color(v: V, frag: vec2f) -> vec3f {
 @fragment fn fs_linear(v: V) -> @location(0) vec4f {
     if LIT != 0u { return vec4f(lit_color(v, v.pos.xy), v.color.a); }
     return vec4f(max(lit_rgb(v), vec3f(0.0)), v.color.a);
+}
+// ---- Standard (metallic-roughness) material of classic meshes: the terms of
+// the WebGL2 `glsl_web_std_fs`. The draw record's blend word carries
+// metalness and roughness as unorm8 in bytes 2 and 1.
+struct VStd {
+    @builtin(position) pos: vec4f,
+    @location(0) normal: vec3f,
+    @location(1) @interpolate(flat) color: vec4f,
+    @location(2) world: vec3f,
+    @location(3) @interpolate(flat) mr: vec2f,
+};
+@vertex fn vs_std(@location(0) position: vec3f, @location(1) normal: vec3f,
+                  @builtin(instance_index) i: u32) -> VStd {
+    let v = shade(position, normal, i);
+    let word = draws[i].blend;
+    return VStd(v.pos, v.normal, v.color, v.world,
+        vec2f(f32((word >> 16u) & 255u), f32((word >> 8u) & 255u)) / 255.0);
+}
+const RECIPROCAL_PI: f32 = 0.3183098861837907;
+fn f_schlick(f0: vec3f, dot_vh: f32) -> vec3f {
+    let fresnel = exp2((-5.55473 * dot_vh - 6.98316) * dot_vh);
+    return f0 * (1.0 - fresnel) + vec3f(fresnel);
+}
+struct Surface { n: vec3f, v: vec3f, diffuse: vec3f, f0: vec3f, comp: vec3f, rough: f32 };
+// Radiance of one light of irradiance `irr` arriving from `l`.
+fn std_direct(s: Surface, l: vec3f, irr: vec3f) -> vec3f {
+    var a2 = s.rough * s.rough;
+    a2 *= a2;
+    let h = normalize(l + s.v);
+    let nl = clamp(dot(s.n, l), 0.0, 1.0);
+    let nv = clamp(dot(s.n, s.v), 0.0, 1.0);
+    let nh = clamp(dot(s.n, h), 0.0, 1.0);
+    let vh = clamp(dot(s.v, h), 0.0, 1.0);
+    let smith = 0.5 / max(nl * sqrt(a2 + (1.0 - a2) * nv * nv)
+        + nv * sqrt(a2 + (1.0 - a2) * nl * nl), 1e-6);
+    let denom = nh * nh * (a2 - 1.0) + 1.0;
+    let ggx = RECIPROCAL_PI * a2 / max(denom * denom, 1e-12);
+    let specular = f_schlick(s.f0, vh) * (smith * ggx) * s.comp;
+    let diffuse = s.diffuse * RECIPROCAL_PI * (1.0 - f_schlick(vec3f(0.04), vh));
+    return irr * (specular + diffuse);
+}
+// `lit_one` returns the irradiance including N.L, and zero facing away.
+fn std_light(s: Surface, world: vec3f, li: u32) -> vec3f {
+    let irr = lit_one(world, s.n, li);
+    if all(irr == vec3f(0.0)) { return irr; }
+    return std_direct(s, normalize(light_data[li].xyz - world), irr);
+}
+fn std_punctual(s: Surface, world: vec3f, frag: vec2f) -> vec3f {
+    var out = vec3f(0.0);
+    let count = u32(frame.tpar.w + 0.5);
+    if count == 0u { return out; }
+    if frame.tpar.z > 0.5 {
+        let gl_frag = vec2f(frag.x, frame.screen.y - frag.y);
+        let tile = vec2i(floor(gl_frag / frame.tpar.z));
+        let tid = u32(clamp(tile.y, 0, i32(frame.tpar.y) - 1)) * u32(frame.tpar.x)
+                + u32(clamp(tile.x, 0, i32(frame.tpar.x) - 1));
+        let row = 4u + tid / 64u;
+        let base = (tid % 64u) * 4u;
+        let words = (count + 23u) / 24u;
+        for (var w = 0u; w < words; w++) {
+            var bits = u32(i32(light_data[row * 256u + base + w / 4u][w & 3u]));
+            loop {
+                if bits == 0u { break; }
+                let low = bits & (~bits + 1u);
+                bits ^= low;
+                out += std_light(s, world, w * 24u + (31u - countLeadingZeros(low)));
+            }
+        }
+    } else {
+        for (var li = 0u; li < count; li++) { out += std_light(s, world, li); }
+    }
+    return out;
+}
+fn std_multiscatter(fab: vec2f, f0: vec3f) -> array<vec3f, 2> {
+    let ess = f0 * fab.x + vec3f(fab.y);
+    let ems = 1.0 - fab.x - fab.y;
+    let favg = f0 + (vec3f(1.0) - f0) * 0.047619;
+    return array<vec3f, 2>(ess, ess * favg / max(vec3f(1.0) - ems * favg, vec3f(1e-6)) * ems);
+}
+fn std_rgb(v: VStd) -> vec3f {
+    let n = normalize(v.normal);
+    let metal = v.mr.x;
+    let dxy = max(abs(dpdx(n)), abs(dpdy(n)));
+    let rough = min(max(v.mr.y, 0.045) + max(max(dxy.x, dxy.y), dxy.z), 1.0);
+    let diffuse = v.color.rgb * (1.0 - metal);
+    let f0 = mix(vec3f(0.04), v.color.rgb, metal);
+    let eye = vec3f(frame.eye_x, frame.eye_y, frame.eye_z);
+    let view_dir = normalize(eye - v.world);
+    let nv = clamp(dot(n, view_dir), 0.0, 1.0);
+    // Analytic fit of the DFG LUT.
+    let fit = rough * vec4f(-1.0, -0.0275, -0.572, 0.022) + vec4f(1.0, 0.0425, 1.04, -0.04);
+    let a004 = min(fit.x * fit.x, exp2(-9.28 * nv)) * fit.x + fit.y;
+    let dfg = vec2f(-1.04, 1.04) * a004 + fit.zw;
+    let comp = 1.0 + f0 * (1.0 / max(dfg.x + dfg.y, 1e-4) - 1.0);
+    let s = Surface(n, view_dir, diffuse, f0, comp, rough);
+    let l = normalize(frame.light_dir.xyz);
+    var irr = clamp(dot(n, l), 0.0, 1.0) * frame.light_color.rgb;
+    if LIT != 0u { irr *= lit_directional_shadow(v.world, eye); }
+    var out = std_direct(s, l, irr);
+    if LIT != 0u { out += std_punctual(s, v.world, v.pos.xy); }
+    // Hemisphere ambient of the no-environment glTF path.
+    let sky = frame.ambient.rgb * 1.25;
+    let ground = frame.ambient.rgb * 0.45;
+    let reflected = normalize(mix(reflect(-view_dir, n), n, pow(rough, 4.0)));
+    let d = std_multiscatter(dfg, vec3f(0.04));
+    let m = std_multiscatter(dfg, v.color.rgb);
+    let single = mix(d[0], m[0], metal);
+    let multi = mix(d[1], m[1], metal);
+    out += mix(ground, sky, n.y * 0.5 + 0.5) * diffuse * (1.0 - single - multi);
+    out += mix(ground, sky, reflected.y * 0.5 + 0.5) * (single + multi);
+    return max(out, vec3f(0.0));
+}
+@fragment fn fs_std(v: VStd) -> @location(0) vec4f {
+    return vec4f(srgb(min(std_rgb(v), vec3f(1.0))), v.color.a);
+}
+@fragment fn fs_std_linear(v: VStd) -> @location(0) vec4f {
+    return vec4f(std_rgb(v), v.color.a);
 }
 /// View-space normal pre-pass for SSAO/SSR (RGB = n * 0.5 + 0.5, A = roughness).
 @fragment fn fs_normal(v: V, @builtin(front_facing) front: bool) -> @location(0) vec4f {
