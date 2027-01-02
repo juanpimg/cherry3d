@@ -139,7 +139,7 @@ function compressed(data) {
 // Returns true when the variants were staged; the later du-table prewarm is
 // then unnecessary.
 function prewarmShaders(k, x, a, stage, json) {
-    if (!k.prog) return false;
+    if (!k.prog || !x.cherry3d_sdk_load_plan) return false;
     const enc = new TextEncoder().encode(json), jp = stage(enc);
     const planSize = 1 << 20, plan = x.blood_alloc(planSize, 16) >>> 0;
     const code = x.cherry3d_sdk_load_plan(a[2], a[3], a[8], a[9], a[10], a[11],
