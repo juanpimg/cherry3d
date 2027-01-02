@@ -156,19 +156,65 @@ test "gltf: skinned GLB samples translation, STEP scale, rotation and morph" {
         let df = l.df
         let du = l.du
         sf[F_TIME] = 0.0f32
-        gltf_animate(sf.view_of(), si.view_of(), mut df, du.view_of())
+        gltf_animate(sf.view_of(), mut si, mut df, du.view_of())
         let n1 = DF_NODE_LOCAL + DF_NODE_STRIDE
         assert std.f32.abs(df[n1] - 0.0f32) < 0.0001f32
         assert std.f32.abs(df[n1 + 1u64] - 1.0f32) < 0.0001f32
         assert std.f32.abs(df[DF_MORPH_CUR]) < 0.0001f32
         let skin0 = df[DF_SKIN_MAT + 16u64 + 12u64]
         sf[F_TIME] = 0.5f32
-        gltf_animate(sf.view_of(), si.view_of(), mut df, du.view_of())
+        gltf_animate(sf.view_of(), mut si, mut df, du.view_of())
         assert std.f32.abs(df[n1] - 0.5f32) < 0.0001f32
         assert std.f32.abs(df[n1 + 1u64] - 1.0f32) < 0.0001f32
         assert std.f32.abs(df[n1 + 7u64] - 1.0f32) < 0.0001f32
         assert std.f32.abs(df[DF_MORPH_CUR] - 0.5f32) < 0.0001f32
         assert std.f32.abs(df[DF_SKIN_MAT + 16u64 + 12u64] - skin0) > 0.0001f32
+    }
+}
+
+test "gltf: per-instance crowd skinning computes distinct phase palettes" {
+    provide { std.sys.Host } {
+        let bytes = std.sys.Fs.read("pkg/cherry3d/loaders/gltf/corpus/skinned.glb") ?? return
+        let l = load_gltf_bytes(bytes.view_of())
+        assert l.code == 0u32
+        let n = 3u32
+        let dur = std.f32.from_bits(l.du[DU_CLIP_BASE])
+        assert dur > 0.0f32
+        l.si[I_CROWD_N] = n
+        l.si[I_CROWD_PHASE] = 1u32
+        l.sf[F_TIME] = 0.0f32
+        gltf_animate(l.sf.view_of(), mut l.si, mut l.df, l.du.view_of())
+        let jc = l.du[DU_SKIN_INFO].to_u64()
+        assert jc > 0u64
+        assert l.si[I_SKIN_PAL_MATS] == n * jc.to_u32()
+        let base = l.si[I_SKIN_PAL_BASE].to_u64()
+        // Phase 1 of instance 1 is the shared pose at t = duration / n.
+        let off1 = base + jc * 16u64
+        l.sf[F_TIME] = dur / n.to_f32()
+        l.si[I_CROWD_PHASE] = 0u32
+        l.si[I_CROWD_N] = 0u32
+        gltf_animate(l.sf.view_of(), mut l.si, mut l.df, l.du.view_of())
+        let k = 0u64
+        let diff = 0u64
+        while k < jc * 16u64 {
+            let a = l.df[off1 + k]
+            let b = l.df[DF_SKIN_MAT + k]
+            if std.f32.abs(a - b) > 0.0001f32 { diff += 1u64 }
+            k += 1u64
+        }
+        assert diff == 0u64
+        // And phase 0 differs from phase 1.
+        l.sf[F_TIME] = 0.0f32
+        l.si[I_CROWD_PHASE] = 1u32
+        l.si[I_CROWD_N] = n
+        gltf_animate(l.sf.view_of(), mut l.si, mut l.df, l.du.view_of())
+        let changed = 0u64
+        let k2 = 0u64
+        while k2 < jc * 16u64 {
+            if std.f32.abs(l.df[base + k2] - l.df[off1 + k2]) > 0.0001f32 { changed += 1u64 }
+            k2 += 1u64
+        }
+        assert changed > 0u64
     }
 }
 

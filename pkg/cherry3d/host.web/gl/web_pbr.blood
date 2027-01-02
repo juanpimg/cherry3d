@@ -26,6 +26,16 @@ layout(location = 15) in vec4 inst2;
 layout(location = 11) in vec3 morph3_pos;
 layout(location = 12) in vec3 morph3_nrm;
 #endif
+#ifdef INST_BONES
+// Per-instance bone palettes live in the float texture uploaded to unit 10
+// (four texels per matrix, one row per matrix). x13 packs base<<7 | stride.
+uniform highp sampler2D lights;
+uniform float x13;
+mat4 fetch_bone(int row) {
+    return mat4(texelFetch(lights, ivec2(0, row), 0), texelFetch(lights, ivec2(1, row), 0),
+        texelFetch(lights, ivec2(2, row), 0), texelFetch(lights, ivec2(3, row), 0));
+}
+#endif
 uniform mat4 vp;
 uniform mat4 um;
 uniform mat3 unm;
@@ -46,6 +56,24 @@ void main() {
     n += morph3_nrm * mw.w;
 #endif
     mat4 m = um;
+#ifdef INST_BONES
+    if (sf > 0.5) {
+        int e = int(x13 + 0.5);
+        int stride = e & 127;
+        int base = e >> 7;
+        int row = base + gl_InstanceID * stride;
+        int jx = min(int(joints.x), stride - 1);
+        int jy = min(int(joints.y), stride - 1);
+        int jz = min(int(joints.z), stride - 1);
+        int jw = min(int(joints.w), stride - 1);
+        mat4 sk = fetch_bone(row + jx) * weights.x + fetch_bone(row + jy) * weights.y
+                + fetch_bone(row + jz) * weights.z + fetch_bone(row + jw) * weights.w;
+        m = um * sk;
+        v_normal = mat3(m) * n;
+    } else {
+        v_normal = unm * n;
+    }
+#else
     if (sf > 0.5) {
         mat4 sk = bn[int(joints.x)] * weights.x + bn[int(joints.y)] * weights.y
                 + bn[int(joints.z)] * weights.z + bn[int(joints.w)] * weights.w;
@@ -54,6 +82,7 @@ void main() {
     } else {
         v_normal = unm * n;
     }
+#endif
     vec4 world = m * vec4(p, 1.0);
 #ifdef INSTANCED
     vec3 a = inst0.xyz;

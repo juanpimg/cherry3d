@@ -110,11 +110,19 @@ pub fn store_init_shaders(mut si: [u32], mut db: [u8]) {
 }
 
 /// The GLB vertex shader compiled with `INSTANCED`: the define goes right
-/// after the version line.
+/// after the version line. A second copy adds `INST_BONES` (per-instance
+/// palettes sampled from the bone texture).
 fn store_put_instanced_vs(mut si: [u32], mut db: [u8], cursor: u64) -> u64 {
+    let c1 = store_put_instanced_variant(mut si, mut db, cursor,
+        "#version 300 es\n#define INSTANCED\n", I_GLTF_INST_VS)
+    store_put_instanced_variant(mut si, mut db, c1,
+        "#version 300 es\n#define INSTANCED\n#define INST_BONES\n", I_GLTF_INST_VS_BONES)
+}
+
+fn store_put_instanced_variant(mut si: [u32], mut db: [u8], cursor: u64,
+                               head: str, slot: u64) -> u64 {
     let off = align4(cursor)
     let vs = cherry3d.host.web.gl.GLSL_WEB_PBR_VS
-    let head = "#version 300 es\n#define INSTANCED\n"
     let skip = "#version 300 es\n".len()
     let i = 0u64
     while i < head.len() {
@@ -127,8 +135,8 @@ fn store_put_instanced_vs(mut si: [u32], mut db: [u8], cursor: u64) -> u64 {
         k += 1u64
     }
     let len = head.len() + vs.len() - skip
-    si[I_GLTF_INST_VS] = off.to_u32()
-    si[I_GLTF_INST_VS + 1u64] = len.to_u32()
+    si[slot] = off.to_u32()
+    si[slot + 1u64] = len.to_u32()
     off + len
 }
 

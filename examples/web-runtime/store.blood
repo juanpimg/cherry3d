@@ -660,9 +660,12 @@ fn store_layout(mut s: MeshStore) {
             mut boxes, slot * STORE_BOX + 4u64)
         let geom = s.geom[id]
         if geom >= STORE_GLTF_GEOM {
-            // The WebGPU instance shader reads its draw record from here.
+            // Word 12 is the draw index for the WebGPU instance shader; words
+            // 13..15 carry the per-instance crowd phase/skin metadata.
+            let tail = std.simd.f32x4.to_array(
+                std.simd.f32x4.load(records, slot * STORE_RECORD + 48u64))
             store_put4(mut records, slot * STORE_RECORD + 48u64,
-                (geom - STORE_GLTF_GEOM).to_f32(), 0.0f32, 0.0f32, 0.0f32)
+                (geom - STORE_GLTF_GEOM).to_f32(), tail[1u64], tail[2u64], tail[3u64])
         } else {
             let t = id * 4u64
             if s.tint[t + 3u64] >= 0.0f32 {

@@ -973,10 +973,11 @@ async function crowdCase(backend, n, moving, transparent, variants, spec = {}, c
 async function skinningCase(backend, spec, count, synced) {
   const cherry = await cherryBase(backend, { n: count, gltf: spec.skinGltf });
   cherry.app.crowd(count, 0);
-  cherry.app.si()[I_CROWD_PHASE] = synced ? 0 : 1;
-  // Before per-instance palettes exist the engine always updates one skeleton;
-  // the validator compares this with three's real skeleton count.
-  cherry.work = () => ({ skeletons: 1, instances: count });
+  cherry.app.si()[I_CROWD_PHASE] = (!synced && count > 1) ? 1 : 0;
+  cherry.work = () => {
+    const p = cherry.app.si()[8360];
+    return { skeletons: p > 0 ? p : 1, instances: count };
+  };
   const b = await threeBase(backend, count);
   const g = await loadGltfScene(spec.skinGltf);
   const clip = g.animations?.[0];

@@ -990,6 +990,7 @@ fn gltf_load(mut sf: [f32], mut si: [u32], mut df: [f32], mut du: [u32],
         }
         ci += 1u64
     }
+    si[I_GLTF_ANIM_END] = align4(anim_cursor).to_u32()
 
     // Base world matrices and scene bounds for automatic camera framing.
     let oi2 = 0u64

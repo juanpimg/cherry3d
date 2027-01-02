@@ -10,10 +10,16 @@ namespace web_runtime
 pub const I_GLTF_LOADS: u64 = 8601u64
 /// `si` words: `(offset, length)` of the instanced PBR vertex shader in `db`.
 pub const I_GLTF_INST_VS: u64 = 8602u64
+/// `si` words: `(offset, length)` of the `INST_BONES` instanced vertex shader.
+pub const I_GLTF_INST_VS_BONES: u64 = 8604u64
 /// `si` words: bit mask of the instanced GLB programs already defined.
 pub const I_GLTF_INST_READY: u64 = 8610u64
 /// Words of the program mask.
 pub const GLTF_INST_READY_WORDS: u64 = 6u64
+/// `si` words: bit mask of the per-instance skinned GLB programs.
+pub const I_GLTF_SKIN_READY: u64 = 8616u64
+/// Words of the per-instance skin program mask.
+pub const GLTF_SKIN_READY_WORDS: u64 = 6u64
 
 /// Program id of the instanced view-normal pass.
 pub const P_GLTF_INST_NORMAL: u32 = 298u32
@@ -23,6 +29,14 @@ pub const P_GLTF_INST_SHADOW: u32 = 299u32
 pub const P_GLTF_INST: u32 = 300u32
 /// Instanced linear PBR program of material `m` is `P_GLTF_INST_LINEAR + m`.
 pub const P_GLTF_INST_LINEAR: u32 = 400u32
+/// Program id of the per-instance skinned view-normal pass.
+pub const P_GLTF_INST_SKIN_NORMAL: u32 = 500u32
+/// Program id of the per-instance skinned shadow pass.
+pub const P_GLTF_INST_SKIN_SHADOW: u32 = 501u32
+/// Per-instance skinned PBR program of material `m` is this plus `m`.
+pub const P_GLTF_INST_SKIN: u32 = 502u32
+/// Per-instance skinned linear PBR program of material `m` is this plus `m`.
+pub const P_GLTF_INST_SKIN_LINEAR: u32 = 602u32
 
 /// Buffer slot of the opaque instances of GLB draw `d` is this plus `d`.
 pub const GLTF_INST_SLOT: u32 = 700u32
@@ -101,7 +115,19 @@ pub fn MeshStore.add_gltf(mut s: MeshStore, sf: [f32], si: [u32], df: [f32], du:
     s.colors[c + 2u64] = 0.0f32
     s.colors[c + 3u64] = if df[DF_MAT_BASE + mat.to_u64() * DF_MAT_STRIDE + 13u64] > 1.5f32 { 0.5f32 }
         else { 1.0f32 }
-    store_push(mut s, geom, key, m, [draw.to_f32(), 0.0f32, 0.0f32, 0.0f32])
+    // Words 13..15 of a GLB instance record carry its crowd phase, skin base
+    // matrix offset and joint count when per-instance palettes are active.
+    let phase_on = si[I_CROWD_PHASE] != 0u32 && si[I_CROWD_N] > 1u32
+    let skin = du[doff + 2u64]
+    let phase = s.held[geom.to_u64()].to_f32()
+    let base_s = if phase_on && skin != u32.MAX {
+        skin_inst_base(si, du, skin.to_u64()).to_u32().to_f32()
+    } else { 0.0f32 }
+    let jc = if phase_on && skin != u32.MAX {
+        du[DU_SKIN_INFO + skin.to_u64()].to_f32()
+    } else { 0.0f32 }
+    store_push(mut s, geom, key, m, [draw.to_f32(),
+        if phase_on { phase } else { 0.0f32 }, base_s, jc])
 }
 
 /// Scene API: an instance of GLB draw `draw` placed by `m`; returns its scene

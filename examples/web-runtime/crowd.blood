@@ -11,6 +11,10 @@ pub const I_CROWD_N: u64 = 8293u64
 pub const I_CROWD_FLAGS: u64 = 8294u64
 /// `si` word: number of crowd meshes already built.
 pub const I_CROWD_BUILT: u64 = 8297u64
+/// `si` word: nonzero gives every crowd GLB instance its own phase/palette.
+pub const I_CROWD_PHASE: u64 = 8296u64
+/// `si` word: skeleton palettes evaluated by the last animation update.
+pub const I_CROWD_PALETTES: u64 = 8360u64
 /// `si` words: first geometry and material ids of the crowd.
 pub const I_CROWD_GEOM: u64 = 8298u64
 /// `si` word: first material id of the crowd.

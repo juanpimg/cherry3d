@@ -828,6 +828,12 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
           entries: textures.concat(samplers).map((resource, binding) => ({ binding, resource })) });
         i += 18;
       } else if (op === WG_BONES) {
+        const need = (b + c) * 64;
+        if (need > gpu.bones.size) {
+          gpu.release(gpu.bones);
+          gpu.bones = storageBuffer(Math.max(need, BONE_BYTES));
+          gpu.groups = {};
+        }
         if (c) device.queue.writeBuffer(gpu.bones, b * 64, memory, state.df + 4 * a, c * 64);
       } else if (op === WG_LIGHTS) {
         growLights(b);

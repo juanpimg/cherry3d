@@ -217,13 +217,18 @@ fn emit_morph_weights(df: [f32], mut out: [u32], p: u64, d: u64) -> u64 {
 
 /// Pose, material factors, maps and morph weights of GLB draw `d`.
 fn emit_pbr_surface(si: [u32], df: [f32], du: [u32], mut out: [u32], from: u64, d: u64) -> u64 {
+    let p = emit_pose(df, du, mut out, from, d)
+    emit_pbr_material(si, df, du, mut out, p, d)
+}
+
+/// Material factors, maps and morph weights of GLB draw `d` (after its pose).
+fn emit_pbr_material(si: [u32], df: [f32], du: [u32], mut out: [u32], from: u64, d: u64) -> u64 {
     let doff = DU_DRAW_BASE + d * DU_DRAW_STRIDE
     let prim = du[doff + 1u64].to_u64()
     let mat = du[doff + 3u64].to_u64()
     let mf = DF_MAT_BASE + mat * DF_MAT_STRIDE
     let po = DU_PRIM_BASE + prim * DU_PRIM_STRIDE
-    let p = emit_pose(df, du, mut out, from, d)
-    p = emit_vec4(mut out, p, U_COLOR, [df[mf], df[mf + 1u64], df[mf + 2u64], df[mf + 3u64]])
+    let p = emit_vec4(mut out, from, U_COLOR, [df[mf], df[mf + 1u64], df[mf + 2u64], df[mf + 3u64]])
     p = emit_vec4(mut out, p, U_PBR_PARAMS, [df[mf + 8u64], df[mf + 9u64],
         df[mf + 10u64], df[mf + 11u64]])
     p = emit_vec4(mut out, p, U_ALPHA_PARAMS, [df[mf + 12u64], df[mf + 13u64],
@@ -269,7 +274,7 @@ fn gltf_solo_opaque(df: [f32], du: [u32], draws: [GltfDrawSort]) -> u64 {
 
 /// One PBR colour pass: the solo draws, and with instances the opaque ones
 /// first, then the blended tail back-to-front.
-fn emit_pbr_colour(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut out: [u32],
+fn emit_pbr_colour(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], db: [u8], mut out: [u32],
                    from: u64, draws: [GltfDrawSort], plan: Option<StorePlan>, linear: bool,
                    post: bool, trans_pass: bool, vp: math.Mat4, lvp: math.Mat4,
                    ld: math.Vec3) -> u64 {
@@ -285,8 +290,17 @@ fn emit_pbr_colour(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut o
         let opaque = gltf_solo_opaque(df, du, draws)
         p = emit_pbr_pass(mut sf, mut si, mut df, du, mut out, p, draws[0u64..opaque], base,
             trans_pass, post, vp, lvp, ld)
-        p = gltf_inst_opaque(sf, mut si, df, du, mut out, p, made, linear, trans_pass, vp,
+        let per_on = si[I_SKIN_PAL_MATS] != 0u32
+        let stage_word = si[I_SKIN_PAL_BASE].to_u64()
+            + (si[I_SKIN_PAL_MATS].to_u64() + si[I_SKIN_DRAW_MATS].to_u64()) * 16u64
+        if per_on {
+            let total = gl_stage_plan(si, mut df, du, db, made, stage_word)
+            if total > 0u64 { p = gl_upload_bones(mut out, p, stage_word, total) }
+        }
+        let res = gltf_inst_opaque(sf, mut si, df, du, mut out, p, made, linear, trans_pass, vp,
             lvp, ld)
+        p = res.0
+        let base_inst = res.1
         let r = 0u64
         while r < made.glass.len() {
             match made.glass[r] {
@@ -297,8 +311,14 @@ fn emit_pbr_colour(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut o
                 }
                 .Run { batch } => {
                     si[I_GL_PROGRAM] = u32.MAX
+                    let d = gltf_batch_draw(batch)
+                    let skin = du[DU_DRAW_BASE + d * DU_DRAW_STRIDE + 2u64]
+                    let use = per_on && skin != u32.MAX
+                    let jc = if use { du[DU_SKIN_INFO + skin.to_u64()].to_u64() } else { 0u64 }
+                    let enc = (base_inst * 128u64 + jc).to_u32().to_f32()
                     p = gltf_inst_surface(sf, mut si, df, du, mut out, p, batch, STORE_SLOT_GLASS,
-                        true, linear, trans_pass, vp, lvp, ld)
+                        true, linear, trans_pass, vp, lvp, ld, use, enc)
+                    if use { base_inst += batch.count.to_u64() * jc }
                 }
             }
             r += 1u64
@@ -364,7 +384,7 @@ fn emit_pbr_pass(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
 pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
                         mut out: [u32], mut db: [u8], vp: math.Mat4, proj_post: math.Mat4,
                         vp_plain: math.Mat4, view: math.Mat4, cam: [f32; 3]) -> u32 {
-    gltf_animate(sf, si, mut df, du)
+    gltf_animate(sf, mut si, mut df, du)
     let draw_count = si[I_GLTF_DRAW_COUNT].to_u64()
     let shadow_on = si[I_LIGHT_FLAGS] != 0u32
     let lit = si[I_LIGHT_COUNT] != 0u32 || shadow_on
@@ -611,7 +631,7 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
     }
     if plan is .Some(made) {
         p = gltf_inst_uploads(mut si, mut out, p, made, casters.view_of())
-        p = gltf_inst_shadow(mut si, df, du, mut out, p, casters.view_of(), lvp)
+        p = gltf_inst_shadow(mut si, mut df, du, db, mut out, p, casters.view_of(), lvp)
     }
     if post_on && (si[I_POST_FLAGS] & (POST_FLAG_SSAO | POST_FLAG_SSR)) != 0u32 {
         p = emit_cmd(mut out, p, OP_GPU, 1u32, T_NORMAL, 0u32, 0u32)
@@ -690,7 +710,7 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
                 if du[po + 15u64] != 0u32 { 2u32 } else { 4u32 })
             sn += 1u64
         }
-        if plan is .Some(made) { p = gltf_inst_normals(mut si, sf, df, du, mut out, p, made, vp, view) }
+        if plan is .Some(made) { p = gltf_inst_normals(mut si, sf, mut df, du, db, mut out, p, made, vp, view) }
     }
     if has_trans {
         let cfg = si[I_CANVAS_W] | (si[I_CANVAS_H] << 16u32)
@@ -720,7 +740,7 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
         p = emit_cmd_n(mut out, p, CMD_LEN, OP_CLEAR, std.f32.to_bits(sf[F_CLEAR_R]),
             std.f32.to_bits(sf[F_CLEAR_G]), std.f32.to_bits(sf[F_CLEAR_B]),
             std.f32.to_bits(1.0f32))
-        p = emit_pbr_colour(mut sf, mut si, mut df, du, mut out, p, draws.view_of(), plan,
+        p = emit_pbr_colour(mut sf, mut si, mut df, du, db, mut out, p, draws.view_of(), plan,
             true, post_on, true, vp, lvp, ld)
         p = emit_cmd_n(mut out, p, CMD_LEN, OP_GPU, 3u32, U_TRANS_UNIT, T_TRANS, 0u32)
     }
@@ -734,7 +754,7 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
     p = emit_cmd_n(mut out, p, CMD_LEN, OP_CLEAR, std.f32.to_bits(sf[F_CLEAR_R]),
         std.f32.to_bits(sf[F_CLEAR_G]), std.f32.to_bits(sf[F_CLEAR_B]),
         std.f32.to_bits(1.0f32))
-    p = emit_pbr_colour(mut sf, mut si, mut df, du, mut out, p, draws.view_of(), plan,
+    p = emit_pbr_colour(mut sf, mut si, mut df, du, db, mut out, p, draws.view_of(), plan,
         post_on, post_on, false, vp, lvp, ld)
     if post_on {
         p = post_after_scene(mut si, mut out, p, mut sf, vp, proj_post, vp_plain, si[I_CANVAS_W], si[I_CANVAS_H])

@@ -82,7 +82,8 @@ fn sample_scalar(df: [f32], times_off: u64, tlen: u64, values_off: u64,
 
 /// Samples the active clip at `sf[F_TIME]`, updates node locals, morph weights,
 /// node world matrices and skin palette matrices.
-pub fn gltf_animate(sf: [f32], si: [u32], mut df: [f32], du: [u32]) {
+pub fn gltf_animate(sf: [f32], mut si: [u32], mut df: [f32], du: [u32]) {
+    let _ = gltf_animate_crowd(sf, mut si, mut df, du)
     let node_count = si[I_GLTF_NODE_COUNT].to_u64()
     let n = 0u64
     while n < node_count {

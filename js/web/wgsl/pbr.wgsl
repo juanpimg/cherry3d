@@ -96,6 +96,26 @@ fn model_of(i: u32, joints: vec4f, weights: vec4f) -> mat4x4f {
            + bones[skin + u32(joints.z)] * weights.z + bones[skin + u32(joints.w)] * weights.w;
     return draws[i].model * sk;
 }
+// Per-instance crowd palettes: the instance record's spare words carry phase
+// (y), skin base matrix (z) and joint stride (w); w == 0 keeps the shared path.
+fn model_of_inst(i: u32, rec: vec4f, joints: vec4f, weights: vec4f) -> mat4x4f {
+    let skin = draws[i].skin;
+    if skin == NONE { return draws[i].model; }
+    if rec.w > 0.5 {
+        let jc = u32(rec.w + 0.5);
+        let base = 512u + u32(rec.z + 0.5) + u32(rec.y + 0.5) * jc;
+        let jx = min(u32(joints.x), jc - 1u);
+        let jy = min(u32(joints.y), jc - 1u);
+        let jz = min(u32(joints.z), jc - 1u);
+        let jw = min(u32(joints.w), jc - 1u);
+        let sk = bones[base + jx] * weights.x + bones[base + jy] * weights.y
+               + bones[base + jz] * weights.z + bones[base + jw] * weights.w;
+        return draws[i].model * sk;
+    }
+    let sk = bones[skin + u32(joints.x)] * weights.x + bones[skin + u32(joints.y)] * weights.y
+           + bones[skin + u32(joints.z)] * weights.z + bones[skin + u32(joints.w)] * weights.w;
+    return draws[i].model * sk;
+}
 fn morphed(i: u32, in: In) -> vec3f {
     return in.position + in.morph0_pos * draws[i].morph[0] + in.morph1_pos * draws[i].morph[1]
          + in.morph2_pos * draws[i].morph[2] + in.morph3_pos * draws[i].morph[3];
@@ -177,7 +197,7 @@ fn inst_morph_nrm(i: u32, in: InInst) -> vec3f {
 @vertex fn vs_inst(in: InInst) -> V {
     let i = u32(in.rec.x);
     let n = inst_morph_nrm(i, in);
-    let m = model_of(i, in.joints, in.weights);
+    let m = model_of_inst(i, in.rec, in.joints, in.weights);
     var o: V;
     if draws[i].skin == NONE {
         o.normal = mat3x3f(
@@ -200,7 +220,7 @@ fn inst_morph_nrm(i: u32, in: InInst) -> vec3f {
 
 @vertex fn vs_inst_shadow(in: InInst) -> @builtin(position) vec4f {
     let i = u32(in.rec.x);
-    let m = model_of(i, in.joints, in.weights);
+    let m = model_of_inst(i, in.rec, in.joints, in.weights);
     return frame.lvp * vec4f(inst_model(in, (m * vec4f(inst_morph(i, in), 1.0)).xyz), 1.0);
 }
 
@@ -215,7 +235,7 @@ fn gl_to_wgpu_depth(p: vec4f) -> vec4f {
 }
 @vertex fn vs_inst_shadow_lit(in: InInst) -> @builtin(position) vec4f {
     let i = u32(in.rec.x);
-    let m = model_of(i, in.joints, in.weights);
+    let m = model_of_inst(i, in.rec, in.joints, in.weights);
     return gl_to_wgpu_depth(frame.lvp * vec4f(
         inst_model(in, (m * vec4f(inst_morph(i, in), 1.0)).xyz), 1.0));
 }
