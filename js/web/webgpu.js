@@ -182,7 +182,7 @@ async function createShared(sourcesP) {
     shadowLayout, litShadowLayout, pbrLayout, pbrGiLayout,
     materialLayout, primLayout, postLayout, depthResolveLayout, cullLayout, hizLayout0,
     hizLayoutN, particleLayout, ssrLayout, layouts, shaders, preparePipeline, cullPipeline,
-    hizPipelines, sources, refs: 0, handlers: new Set(), lost: false, idleTimer: 0,
+    hizPipelines, sources, rg11, refs: 0, handlers: new Set(), lost: false, idleTimer: 0,
   };
   device.lost.then(info => {
     shared.lost = true;
@@ -229,7 +229,7 @@ function makeGpu(shared) {
   const { adapter, device, meshLayout, meshFlatLayout, meshFlatIndirectLayout,
     shadowLayout, litShadowLayout, pbrLayout, pbrGiLayout,
     materialLayout, primLayout, postLayout, depthResolveLayout, cullLayout, hizLayout0,
-    hizLayoutN, particleLayout, ssrLayout, layouts, shaders } = shared;
+    hizLayoutN, particleLayout, ssrLayout, layouts, shaders, rg11 } = shared;
   shared.refs++;
   const gpu = {
     adapter, device, meshLayout, meshFlatLayout, meshFlatIndirectLayout,
