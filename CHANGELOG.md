@@ -1,5 +1,18 @@
 # Changelog
 
+## No publicado · web más fácil para una IA
+
+- **Nuevo (`@cherry3d/web/api`):** `createScene(canvas, { objects, lights })`
+  describe la escena como datos; elige el runtime solo y encuadra la cámara.
+  Además `floor`, `light.shadows`, `app.get(nombre)`, `app.camera.fit()`,
+  `position.set()` y `camera.lookAt()`.
+- **Nuevo:** `app.inspect()` y el comando `cherry3d-check` dicen si la escena se
+  ve, con errores de consola y captura. Guía en `js/web/AI.md`.
+- **Cambio incompatible:** una opción desconocida o mal escrita ahora lanza un
+  error (antes se ignoraba).
+- **Cambio incompatible:** asignar `camera.target` gira la cámara sin moverla
+  (antes la desplazaba). `camera.position.x = …` ahora funciona.
+
 ## No publicado · multitudes GLB con luces
 
 - **Corregido (WebGPU):** la multitud GLB con pose propia por instancia no

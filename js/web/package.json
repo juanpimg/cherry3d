@@ -16,6 +16,9 @@
     },
     "./package.json": "./package.json"
   },
+  "bin": {
+    "cherry3d-check": "check-page.mjs"
+  },
   "files": [
     "LICENSE",
     "NOTICE",
@@ -25,6 +28,11 @@
     "index.d.ts",
     "api.js",
     "api.d.ts",
+    "hints.js",
+    "check.js",
+    "scene.js",
+    "check-page.mjs",
+    "AI.md",
     "webgpu.js",
     "wgsl/mesh.wgsl",
     "wgsl/pbr.wgsl",
