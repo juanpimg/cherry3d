@@ -70,6 +70,28 @@ pub fn sdk_store_set_matrix(mut sf: [f32], mut si: [u32], id: u32,
     ok
 }
 
+/// Sets consecutive store matrices from `start`, 16 column-major words each,
+/// opening the store once for the whole batch; returns how many were written.
+@export("cherry3d_sdk_store_set_matrices")
+pub fn sdk_store_set_matrices(mut si: [u32], start: u32, words: [f32]) -> u32 {
+    if !store_exists(si) { return 0u32 }
+    let store = store_open(mut si)
+    let n = words.len() / 16u64
+    let i = 0u64
+    while i < n && start.to_u64() + i < store.len() {
+        let w = words[i * 16u64..i * 16u64 + 16u64]
+        store.set_matrix(start + i.to_u32(), math.Mat4 {
+            x_axis: math.Vec4.new(w[0u64], w[1u64], w[2u64], w[3u64]),
+            y_axis: math.Vec4.new(w[4u64], w[5u64], w[6u64], w[7u64]),
+            z_axis: math.Vec4.new(w[8u64], w[9u64], w[10u64], w[11u64]),
+            w_axis: math.Vec4.new(w[12u64], w[13u64], w[14u64], w[15u64]),
+        })
+        i += 1u64
+    }
+    store_close(mut si, move store)
+    i.to_u32()
+}
+
 /// Sets the per-instance RGBA colour of store mesh `id`; returns 1 ok.
 @export("cherry3d_sdk_store_set_color")
 pub fn sdk_store_set_color(mut si: [u32], id: u32,

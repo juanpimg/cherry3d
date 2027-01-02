@@ -91,7 +91,7 @@ sh js/web/test/api-npm-check.sh   # pack + instalación en proyectos vacíos + C
 - Picking por clic (resultado en `si[I_LAST_PICK]` dentro de wasm).
 - Culling por frustum, opacos antes que transparentes y transparentes de atrás
   hacia delante con `BLEND` sin escritura de profundidad.
-- Escenas grandes: `app.instances({geometry,count})` (equivalente a `InstancedMesh`, con `setMatrix`/`setColor`) y la escena de estrés `app.crowd(n)` usan el almacén de mallas (`store.blood`, hasta 1 048 576) que agrupa
+- Escenas grandes: `app.instances({geometry,count})` (equivalente a `InstancedMesh`, con `setMatrix`/`setColor`, y `setMatrices(start, datos)` para mover muchas seguidas en una sola llamada) y la escena de estrés `app.crowd(n)` usan el almacén de mallas (`store.blood`, hasta 1 048 576) que agrupa
   solo las mallas con la misma geometría en draws instanciados, descarta por
   frustum cada instancia y conserva el orden de las transparentes; la imagen es
   bit a bit la de un draw por malla.

@@ -56,7 +56,7 @@ comprueba píxeles en Chrome headless):
 | `camera.position.set(0,1.6,3.6); camera.lookAt(0,0.5,0)` | `app.camera.set({ position:[0,1.6,3.6], target:[0,0.5,0] })` (órbita con ratón incluida) | `api-cube.html` |
 | `new THREE.GLTFLoader().load(url)` + `mixer.clipAction(...).play()` | `await createScene(canvas, { gltf: url })`; `app.clip = 0` | `api-gltf.html` (`assets/animated-cube.glb`) |
 | `AmbientLight` + `DirectionalLight` + `castShadow` / `CSM` | `light: { ambient:[...], direction:[...], cascades:2 }` + `app.pointLight({ spot:true, shadow:true })` | `api-lights.html` |
-| `new THREE.InstancedMesh(geo, mat, 2000)` + `setMatrixAt` | `app.instances({ geometry, count:2000 })` + `setMatrix(i, m16)` / `setColor(i, color)` (`MeshStore` de Blood; opción `{ instances:true }` en `createScene`) | `api-browser-test.mjs` |
+| `new THREE.InstancedMesh(geo, mat, 2000)` + `setMatrixAt` | `app.instances({ geometry, count:2000 })` + `setMatrix(i, m16)` (o `setMatrices(inicio, datos)` para un tramo) / `setColor(i, color)` (`MeshStore` de Blood; opción `{ instances:true }` en `createScene`) | `api-browser-test.mjs` |
 | Escena de estrés de miles de cajas/esferas | `app.crowd(n, flags)` (rejilla fija; `n` cambia sin duplicar recursos y `0` la vacía) | `api-crowd.html` |
 | `EffectComposer` + `UnrealBloomPass` + `ShaderPass(FXAAShader)` + `ACESFilmicToneMapping` | `post: { hdr:true, bloom:true, fxaa:true, tonemap:'aces', exposure:1.2 }` | `api-post.html` |
 | `render()` en `requestAnimationFrame` | `app.animate = t => { cube.rotation = [0,t,0]; }` (1 llamada wasm/frame) | `api-cube.html` |

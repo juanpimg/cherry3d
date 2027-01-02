@@ -163,6 +163,8 @@ export async function createScene(canvas, options = {}) {
   const matRefs = new Uint32Array(MAX_MATERIALS);
   const instanceHandles = new Set();
   let disposed = false;
+  let staging = 0;
+  const STAGING_WORDS = 16 * 1024;
   const fullOnly = what => {
     if (variant === 'web') return;
     const opt = what === 'post' ? '{ post: true }' : what === 'crowd' ? '{ crowd: true }'
@@ -550,6 +552,26 @@ export async function createScene(canvas, options = {}) {
           handle._base + index, m16[0], m16[1], m16[2], m16[3], m16[4], m16[5], m16[6], m16[7],
           m16[8], m16[9], m16[10], m16[11], m16[12], m16[13], m16[14], m16[15]) >>> 0;
         if (!ok) throw new Error(`cherry3d: instance ${index} matrix rejected`);
+      },
+      // Same as setMatrix for consecutive instances, in one wasm call per 1024.
+      setMatrices(start, m) {
+        if (!m || !(m.length >= 16) || m.length % 16)
+          throw new Error('cherry3d: instance matrices need 16 column-major numbers each');
+        checkIndex(start);
+        const n = m.length / 16;
+        checkIndex(start + n - 1);
+        for (let k = 0; k < m.length; k++)
+          if (typeof m[k] !== 'number' || !Number.isFinite(m[k]))
+            throw new Error(`cherry3d: instance matrices[${k}] must be finite`);
+        staging ||= ex.blood_alloc(STAGING_WORDS * 4, 16) >>> 0;
+        for (let at = 0; at < m.length; at += STAGING_WORDS) {
+          const len = Math.min(STAGING_WORDS, m.length - at);
+          const words = view(bridge, staging, Float32Array, len);
+          for (let k = 0; k < len; k++) words[k] = m[at + k];
+          const done = ex.cherry3d_sdk_store_set_matrices(st.si, SI_LEN,
+            handle._base + start + at / 16, staging, len) >>> 0;
+          if (done !== len / 16) throw new Error('cherry3d: instance matrices rejected');
+        }
       },
       setColor(index, color) {
         checkIndex(index);
