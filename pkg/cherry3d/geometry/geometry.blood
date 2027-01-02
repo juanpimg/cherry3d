@@ -328,14 +328,29 @@ pub fn write_f32(mut out: [u8], at: u64, v: f32) {
     out[at + 3u64] = ((bits >> 24u32) & 0xffu32).to_u8()
 }
 
-/// Recovers a `math.Vec3` from the position attribute at `index`.
-fn vertex_position(vertices: [u8], layout: VertexLayout, index: u32) -> Option<math.Vec3> {
-    let offset = match layout.offset_of(Semantic.Position) {
-        .Some(o) => o
-        .None => return .None,
+/// Appends `g` to caller-owned buffers as interleaved position + normal
+/// (6 f32 per vertex) and rebased u32 indices; returns the index count, or `0`
+/// without writing when either buffer would pass 65536 words.
+pub fn Geometry.append_interleaved(g: Geometry, mut verts: [f32], mut vlen: u64,
+                                   mut idx: [u32], mut ilen: u64) -> u32 {
+    let base = vlen / 6u64
+    let n = g.vertex_count().to_u64()
+    let ix = g.indices()
+    if vlen + n * 6u64 > 65536u64 || ilen + ix.len() > 65536u64 { return 0u32 }
+    let i = 0u64
+    while i < n {
+        let p = g.position(i.to_u32()) ?? math.Vec3.ZERO
+        let nr = g.normal(i.to_u32()) ?? math.Vec3.new(0.0f32, 0.0f32, 1.0f32)
+        verts[vlen] = p.x; verts[vlen + 1u64] = p.y; verts[vlen + 2u64] = p.z
+        verts[vlen + 3u64] = nr.x; verts[vlen + 4u64] = nr.y; verts[vlen + 5u64] = nr.z
+        vlen += 6u64
+        i += 1u64
     }
-    let base = index.to_u64() * layout.stride().to_u64() + offset.to_u64()
-    .Some(math.Vec3.new(read_f32(vertices, base),
-        read_f32(vertices, base + 4u64),
-        read_f32(vertices, base + 8u64)))
+    let k = 0u64
+    while k < ix.len() {
+        idx[ilen + k] = ix[k] + base.to_u32()
+        k += 1u64
+    }
+    ilen += ix.len()
+    ix.len().to_u32()
 }

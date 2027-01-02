@@ -5,10 +5,6 @@ namespace web_gltf_lite
 
 /// Length in f32 words of the persistent GLB data slice.
 const DF_LEN: u64 = 131072u64
-/// Length in u32 words of the persistent GLB metadata slice.
-const DU_LEN: u64 = 65536u64
-/// Initial staging length; the JS bridge grows `db` when a load returns `72`.
-const DB_LEN: u64 = 67108864u64
 /// Max glTF nodes supported.
 const MAX_GLTF_NODES: u32 = 256u32
 /// Max glTF primitives supported.
@@ -218,18 +214,12 @@ const U_EMISSIVE: u32 = 10u32
 const U_MAP_FLAGS: u32 = 11u32
 /// Uniform location: `map_flags2` (vec4).
 const U_MAP_FLAGS2: u32 = 12u32
-/// Uniform location: `uv_params` (vec4).
-const U_UV_PARAMS: u32 = 13u32
 /// Uniform location: `morph_weights` (vec4).
 const U_MORPH_WEIGHTS: u32 = 14u32
 /// Uniform location: `skin_flag` (float).
 const U_SKIN_FLAG: u32 = 15u32
 /// Uniform location: `bones[0]` (mat4 array).
 const U_BONES: u32 = 22u32
-/// Uniform location: `ibl_cube` (samplerCube).
-const U_IBL_CUBE: u32 = 23u32
-/// Uniform location: `brdf_lut` (sampler2D).
-const U_BRDF_LUT: u32 = 24u32
 /// Uniform location: `ibl_params` (vec4: use, intensity, maxLod, spare).
 const U_IBL_PARAMS: u32 = 25u32
 /// Uniform location: `uv_xform[0]` (vec4 array).
@@ -238,8 +228,6 @@ const U_UV_XFORM: u32 = 26u32
 const U_UV_META: u32 = 27u32
 /// Uniform location: `light_view_proj` (mat4).
 const U_LIGHT_VP: u32 = 28u32
-/// Uniform location: `shadow_map` (sampler2D).
-const U_SHADOW_MAP: u32 = 29u32
 /// Uniform location: `shadow_params` (vec4).
 const U_SHADOW_PARAMS: u32 = 30u32
 /// Uniform loc: extension param `x0` (vec4).
@@ -254,26 +242,12 @@ const U_EXT3: u32 = 34u32
 const U_EXT4: u32 = 35u32
 /// Uniform loc: extension param `x5` (vec4).
 const U_EXT5: u32 = 36u32
-/// Uniform location: the transmission sampler (`ts`).
-const U_TRANS_TEX: u32 = 37u32
 
 /// Render target id of the opaque transmission buffer.
 const T_TRANS: u32 = 20u32
 /// Texture unit of the transmission buffer.
 const U_TRANS_UNIT: u32 = 9u32
 
-/// Material texture slot order: base colour.
-const SLOT_BASE: u64 = 0u64
-/// Material texture slot order: normal map.
-const SLOT_NORMAL: u64 = 1u64
-/// Material texture slot order: metallic-roughness map.
-const SLOT_ORM: u64 = 2u64
-/// Material texture slot order: emissive map.
-const SLOT_EMISSIVE: u64 = 3u64
-/// Material texture slot order: occlusion map.
-const SLOT_AO: u64 = 4u64
-/// Material texture slot order: alpha map.
-const SLOT_ALPHA: u64 = 5u64
 
 /// Error of the web GLB runtime.
 @derive(Copy, Eq, Show)

@@ -154,15 +154,6 @@ pub fn GlFrame.new() -> GlFrame {
     }
 }
 
-/// Appends `n` floats from `src` (a `[f32]` view) to `out`.
-fn push_floats(mut out: Vec<f32>, src: [f32]) {
-    let i = 0u64
-    while i < src.len() {
-        out.push(src[i])
-        i += 1u64
-    }
-}
-
 /// Uploads a `[f32]` view into the module's memory and returns its pointer.
 ///
 /// It copies into a `Vec<u8>` that lives for the duration of the call: the

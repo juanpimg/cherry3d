@@ -21,104 +21,6 @@ fn put_f32_le(mut db: [u8], at: u64, v: f32) {
     put_u32_le(mut db, at, std.f32.to_bits(v))
 }
 
-@derive(Copy, Eq, Hash)
-struct WeldPos {
-    x: i64
-    y: i64
-    z: i64
-}
-
-fn weld_comp(v: f32) -> i64 {
-    let q = std.f32.floor(v * 10000.0f32 + 0.5f32)
-    let clamped = if q > 1.0e12f32 { 1.0e12f32 }
-        else if q < -1.0e12f32 { -1.0e12f32 }
-        else { q }
-    clamped.to_i64()
-}
-
-fn add_face_normal(mut sums: Vec<f32>, group: u64, n: [f32; 3]) {
-    let at = group * 3u64
-    sums[at] += n[0u64]
-    sums[at + 1u64] += n[1u64]
-    sums[at + 2u64] += n[2u64]
-}
-
-/// Area-weighted smooth normals for glTF meshes that omit `NORMAL`; vertices
-/// sharing a quantized position share the accumulated face normal.
-fn derive_smooth_normals(positions: [f32], indices: [u32]) -> Vec<f32> {
-    let nverts = positions.len() / 3u64
-    let group_of = Vec.filled<u64>(nverts, 0u64)
-    let key_to_group = Map.new<WeldPos, u64>()
-    let groups = Vec.new<WeldPos>()
-    let i = 0u64
-    while i < nverts {
-        let b = i * 3u64
-        let key = WeldPos {
-            x: weld_comp(positions[b]),
-            y: weld_comp(positions[b + 1u64]),
-            z: weld_comp(positions[b + 2u64]),
-        }
-        let g = match key_to_group.lookup(key) {
-            .Some(found) => found,
-            .None => {
-                let added = groups.len()
-                groups.push(key)
-                let _ = key_to_group.insert(key, added)
-                added
-            }
-        }
-        group_of[i] = g
-        i += 1u64
-    }
-    let sums = Vec.filled<f32>(groups.len() * 3u64, 0.0f32)
-    let t = 0u64
-    while t + 2u64 < indices.len() {
-        let a = indices[t].to_u64()
-        let b = indices[t + 1u64].to_u64()
-        let c = indices[t + 2u64].to_u64()
-        if a < nverts && b < nverts && c < nverts {
-            let pa = a * 3u64
-            let pb = b * 3u64
-            let pc = c * 3u64
-            let e1x = positions[pb] - positions[pa]
-            let e1y = positions[pb + 1u64] - positions[pa + 1u64]
-            let e1z = positions[pb + 2u64] - positions[pa + 2u64]
-            let e2x = positions[pc] - positions[pa]
-            let e2y = positions[pc + 1u64] - positions[pa + 1u64]
-            let e2z = positions[pc + 2u64] - positions[pa + 2u64]
-            let n = [e1y * e2z - e1z * e2y,
-                     e1z * e2x - e1x * e2z,
-                     e1x * e2y - e1y * e2x]
-            add_face_normal(mut sums, group_of[a], n)
-            add_face_normal(mut sums, group_of[b], n)
-            add_face_normal(mut sums, group_of[c], n)
-        }
-        t += 3u64
-    }
-    let out = Vec.filled<f32>(nverts * 3u64, 0.0f32)
-    i = 0u64
-    while i < nverts {
-        let at = group_of[i] * 3u64
-        let x = sums[at]
-        let y = sums[at + 1u64]
-        let z = sums[at + 2u64]
-        let l2 = x * x + y * y + z * z
-        let b = i * 3u64
-        if l2 > 1.0e-18f32 && std.f32.is_finite(l2) {
-            let inv = 1.0f32 / std.f32.sqrt(l2)
-            out[b] = x * inv
-            out[b + 1u64] = y * inv
-            out[b + 2u64] = z * inv
-        } else {
-            out[b] = 0.0f32
-            out[b + 1u64] = 0.0f32
-            out[b + 2u64] = 1.0f32
-        }
-        i += 1u64
-    }
-    out
-}
-
 /// Appends one glTF primitive to `db` and its entry to `du`; returns `0`
 /// or `80` (`C3D-0080`) when a fixed table overflows.
 pub fn gltf_write_primitive(mut db: [u8], mut cursor: u64, mut si: [u32],
@@ -141,7 +43,7 @@ pub fn gltf_write_primitive(mut db: [u8], mut cursor: u64, mut si: [u32],
     }
     let derived = Vec.new<f32>()
     if p.normals.len() < vcount * 3u64 {
-        derived = derive_smooth_normals(p.positions.view_of(), p.indices.view_of())
+        derived = cherry3d.geometry.smooth_normals(p.positions.view_of(), p.indices.view_of())
     }
     let vi = 0u64
     while vi < vcount {

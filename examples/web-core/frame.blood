@@ -177,20 +177,6 @@ fn emit_classic(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, d: DrawRec
     cur
 }
 
-/// The world ray of the last click, from the near plane.
-fn click_ray(sf: [f32], si: [u32], vp: math.Mat4) -> math.Ray {
-    let cx = std.f32.from_bits(si[I_APP_BASE + 24u64])
-    let cy = std.f32.from_bits(si[I_APP_BASE + 25u64])
-    let ndc_x = cx / (if si[I_APP_BASE + 16u64] == 0u32 { 640u32 } else { si[I_APP_BASE + 16u64] }).to_f32() * 2.0f32 - 1.0f32
-    let ndc_y = 1.0f32 - cy / (if si[I_APP_BASE + 17u64] == 0u32 { 360u32 } else { si[I_APP_BASE + 17u64] }).to_f32() * 2.0f32
-    let inv = math.Mat4.try_inverse(vp) ?? math.Mat4.IDENTITY
-    let n4 = math.Mat4.mul_vec4(inv, math.Vec4.new(ndc_x, ndc_y, 0.0f32, 1.0f32))
-    let f4 = math.Mat4.mul_vec4(inv, math.Vec4.new(ndc_x, ndc_y, 1.0f32, 1.0f32))
-    let near_p = math.Vec3.new(n4.x / n4.w, n4.y / n4.w, n4.z / n4.w)
-    let far_p = math.Vec3.new(f4.x / f4.w, f4.y / f4.w, f4.z / f4.w)
-    math.Ray.new(near_p, far_p.sub(near_p).normalize_or_zero())
-}
-
 namespace web_core
 
 fn emit_cmd(mut out: [u32], p: u64, op: u32, a: u32, b: u32, c: u32, d: u32) -> u64 {
@@ -201,17 +187,8 @@ fn emit_floats(mut out: [u32], p: u64, values: [f32]) -> u64 {
     emit_floats_n(mut out, p, cmd_cap(out), values)
 }
 
-fn emit_mat4(mut out: [u32], p: u64, loc: u32, m: math.Mat4) -> u64 {
-    emit_mat4_n(mut out, p, cmd_cap(out), loc, m)
-}
-
 fn emit_mat3(mut out: [u32], p: u64, loc: u32, m: [f32]) -> u64 {
     emit_mat3_n(mut out, p, cmd_cap(out), loc, m)
-}
-
-fn emit_state_full(mut si: [u32], mut out: [u32], p: u64, blend: u32,
-                   depth_write: u32, cull: u32, depth_test: u32) -> u64 {
-    emit_state_full_n(mut si, mut out, p, cmd_cap(out), blend, depth_write, cull, depth_test)
 }
 
 fn emit_state(mut si: [u32], mut out: [u32], p: u64, blend: u32, depth_write: u32) -> u64 {

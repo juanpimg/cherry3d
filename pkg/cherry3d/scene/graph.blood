@@ -26,26 +26,10 @@ fn parent_of(g: SceneGraph, id: NodeId) -> NodeId {
     }
 }
 
-/// First child of `id`.
-fn first_child_of(g: SceneGraph, id: NodeId) -> NodeId {
-    match g.nodes.get(id.handle()) {
-        .Some(n) => n.first_child,
-        .None => NODE_NONE,
-    }
-}
-
 /// Last child of `id`.
 fn last_child_of(g: SceneGraph, id: NodeId) -> NodeId {
     match g.nodes.get(id.handle()) {
         .Some(n) => n.last_child,
-        .None => NODE_NONE,
-    }
-}
-
-/// Next sibling of `id`.
-fn next_sibling_of(g: SceneGraph, id: NodeId) -> NodeId {
-    match g.nodes.get(id.handle()) {
-        .Some(n) => n.next_sibling,
         .None => NODE_NONE,
     }
 }

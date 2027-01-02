@@ -15,7 +15,7 @@
 
 Contexto local: [pkg/cherry3d/geometry/AGENTS.md](../../pkg/cherry3d/geometry/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 295 items en 21 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 297 items en 21 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `pkg/cherry3d/geometry/advanced.blood`
 
@@ -424,6 +424,12 @@ draw groups, bounds and counters. It owns its `Vec`s and lives in a
 ### `pub fn Geometry.add_group(mut g: Geometry, group: DrawGroup) fails { GeometryError }`
 
 Appends a draw group. It must stay inside the index buffer.
+
+### `pub fn Geometry.append_interleaved(g: Geometry, mut verts: [f32], mut vlen: u64, mut idx: [u32], mut ilen: u64) -> u32`
+
+Appends `g` to caller-owned buffers as interleaved position + normal
+(6 f32 per vertex) and rebased u32 indices; returns the index count, or `0`
+without writing when either buffer would pass 65536 words.
 
 ### `pub fn Geometry.bounds(g: Geometry) -> math.Aabb`
 
@@ -1664,6 +1670,12 @@ over the original positions.
 Merges `geometries` into one. They must share layout and topology; index
 buffers are concatenated with the base vertex offset applied and every input
 group is carried over. An empty input gives an empty canonical geometry.
+
+### `pub fn smooth_normals(positions: [f32], indices: [u32]) -> Vec<f32>`
+
+Area-weighted smooth normals (3 f32 per vertex) for indexed triangles that
+carry none; vertices sharing a quantized position share the accumulated face
+normal, and an unreferenced or degenerate vertex gets `+Z`.
 
 ### `pub fn to_non_indexed(g: Geometry) -> Geometry`
 

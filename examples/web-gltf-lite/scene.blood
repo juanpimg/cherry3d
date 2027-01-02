@@ -57,16 +57,6 @@ fn state_set_matrix(mut sf: [f32], mut si: [u32], mesh_id: u32, m: math.Mat4) {
     sf[o + 14u64] = m.w_axis.z; sf[o + 15u64] = m.w_axis.w
 }
 
-/// Sets the visibility of `mesh_id`; unknown ids are ignored.
-fn state_set_visible(mut si: [u32], mesh_id: u32, visible: bool) {
-    if mesh_id >= MAX_MESHES {
-
-        return
-    }
-    if mesh_id >= si[I_MESH_COUNT] { return }
-    si[mesh_visible_off(mesh_id)] = if visible { 1u32 } else { 0u32 }
-}
-
 /// Moves the pending rejection into the frame header.
 fn scene_report(mut si: [u32], mut out: [u32]) {
     out[CMD_SCENE_ERROR] = si[I_SCENE_ERROR]

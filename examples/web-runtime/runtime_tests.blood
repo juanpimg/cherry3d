@@ -65,16 +65,16 @@ test "web_runtime: geometry box, sphere and plane produce interleaved pos+normal
     let vlen = 0u64
     let idx = Vec.filled<u32>(4096u64, 0u32)
     let ilen = 0u64
-    let box_n = geometry_box(mut verts, mut vlen, mut idx, mut ilen, [1.0f32, 1.0f32, 1.0f32])
+    let box_n = cherry3d.geometry.box(math.Vec3.new(1.0f32, 1.0f32, 1.0f32), 1u32, 1u32, 1u32).append_interleaved(mut verts, mut vlen, mut idx, mut ilen)
     assert box_n == 36u32
     assert vlen == 24u64 * 6u64
     assert ilen == 36u64
     let n0 = math.Vec3.new(verts[3u64], verts[4u64], verts[5u64])
     assert n0.length() > 0.9f32
-    let sphere_n = geometry_sphere(mut verts, mut vlen, mut idx, mut ilen, 0.5f32, 8u32, 6u32)
+    let sphere_n = cherry3d.geometry.sphere(0.5f32, 8u32, 6u32).append_interleaved(mut verts, mut vlen, mut idx, mut ilen)
     assert sphere_n > 0u32
     assert ilen - 36u64 == sphere_n.to_u64()
-    let plane_n = geometry_plane(mut verts, mut vlen, mut idx, mut ilen, 2.0f32, 3.0f32)
+    let plane_n = cherry3d.geometry.plane(2.0f32, 3.0f32, 1u32, 1u32).append_interleaved(mut verts, mut vlen, mut idx, mut ilen)
     assert plane_n == 6u32
 }
 
