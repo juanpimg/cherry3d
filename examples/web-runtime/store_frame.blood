@@ -264,7 +264,11 @@ fn store_gather(s: MeshStore, mut db: [u8], at: u64, c: u64, mask: u64) -> u64 {
 }
 
 fn store_mask_hash(h: u64, word: u32) -> u64 {
-    std.u64.mul_wide(h ^ word.to_u64(), 0x100000001b3u64).lo
+    let lo = h.to_u32() ^ word
+    let hi = (h >> 32u64).to_u32()
+    let a = lo.wrapping_mul(16777619u32)
+    let b = (hi ^ a.rotate_left(13u32)).wrapping_mul(2246822519u32)
+    a.to_u64() | (b.to_u64() << 32u64)
 }
 
 /// Signature of everything chunk culling depends on: camera state, canvas,
@@ -381,18 +385,10 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
     let direct_ok = s.records_ptr != 0u64 && si[I_STORE_PTR_STALE] == 0u32 && !s.ptr_stale
         && !gltf && s.layout_ver == ver_before
     let sig = store_mask_sig(s, si, sf, stage, gltf)
-    if !s.mask_valid || s.mask_sig != sig {
+    let mask_hit = s.mask_valid && s.mask_sig == sig
+    if !mask_hit {
         s.mask_cache.clear()
         while s.mask_cache.len() < s.chunks.len() { s.mask_cache.push(0u64) }
-        let c = 0u64
-        while c < s.chunks.len() {
-            let mask = store_mask(mut s, frustum, c)
-            s.mask_cache[c] = mask
-            s.mask_rounds += 1u64
-            c += 1u64
-        }
-        s.mask_sig = sig
-        s.mask_valid = true
     }
     let plan = StorePlan {
         opaque: Vec.new<StoreBatch>(), glass: Vec.new<StoreStep>(), runs: 0u64,
@@ -403,6 +399,14 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
     while g < s.groups.len() {
         let group = s.groups[g]
         if !store_drawable(si, group.geom, gltf) {
+            if !mask_hit {
+                let c = group.first
+                while c < group.last {
+                    s.mask_cache[c] = store_mask(mut s, frustum, c)
+                    s.mask_rounds += 1u64
+                    c += 1u64
+                }
+            }
             g += 1u64
             continue
         }
@@ -412,7 +416,12 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
         let any_change = false
         let c = group.first
         while c < group.last {
-            let mask = s.mask_cache[c]
+            let mask = if mask_hit { s.mask_cache[c] } else {
+                let made = store_mask(mut s, frustum, c)
+                s.mask_cache[c] = made
+                s.mask_rounds += 1u64
+                made
+            }
             let chunk = s.chunks[c]
             let all = u64.MAX >> (64u64 - chunk.count)
             if mask != all { all_visible = false }
@@ -548,6 +557,22 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
             })
         }
         g += 1u64
+    }
+    if !mask_hit {
+        let c = s.tied_chunks
+        while c < s.glass_chunks {
+            s.mask_cache[c] = store_mask(mut s, frustum, c)
+            s.mask_rounds += 1u64
+            c += 1u64
+        }
+        c = s.glass_chunks
+        while c < s.chunks.len() {
+            s.mask_cache[c] = store_mask(mut s, frustum, c)
+            s.mask_rounds += 1u64
+            c += 1u64
+        }
+        s.mask_sig = sig
+        s.mask_valid = true
     }
     at = store_tied_runs(mut s, si, mut plan, mut db, at, gltf, frustum)
     let glass_sig = if s.glass_chunks < s.chunks.len() {
