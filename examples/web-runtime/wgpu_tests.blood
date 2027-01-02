@@ -242,6 +242,32 @@ test "web_runtime: webgpu draws lines, points and text from the primitive batche
     }
 }
 
+test "web_runtime: webgpu default directional shadow pass is cached" {
+    provide { web_runtime.Codec.Fake, std.sys.Host } {
+        let bytes = std.sys.Fs.read("pkg/cherry3d/loaders/gltf/corpus/multi_primitives.glb") ?? return
+        let sf = Vec.filled<f32>(SF_LEN, 0.0f32)
+        let si = Vec.filled<u32>(SI_LEN, 0u32)
+        let ev = Vec.filled<u32>(EV_LEN, 0u32)
+        let out = Vec.filled<u32>(CMD_LEN, 0u32)
+        let df = Vec.filled<f32>(DF_LEN, 0.0f32)
+        let du = Vec.filled<u32>(DU_LEN, 0u32)
+        let db = Vec.filled<u8>(DB_LEN, 0u8)
+        state_init(mut sf, mut si, 512u32, 512u32)
+        gltf_init_shaders(mut si, mut db)
+        assert wgpu_select(mut si, BACKEND_WEBGPU) == BACKEND_WEBGPU
+        assert gltf_load(mut sf, mut si, mut df, mut du, mut db, bytes.view_of()) == 0u32
+        let _ = gltf_build_frame(mut sf, mut si, mut ev, mut out, mut df, du, mut db)
+        assert wg_count(out.view_of(), WG_SHADOW_PASS) == 1u32
+        // Same poses and light: the cached shadow map needs no pass.
+        let _ = gltf_build_frame(mut sf, mut si, mut ev, mut out, mut df, du, mut db)
+        assert wg_count(out.view_of(), WG_SHADOW_PASS) == 0u32
+        // A moved node redraws.
+        df[DF_NODE_BASE] = 0.25f32
+        let _ = gltf_build_frame(mut sf, mut si, mut ev, mut out, mut df, du, mut db)
+        assert wg_count(out.view_of(), WG_SHADOW_PASS) == 1u32
+    }
+}
+
 test "web_runtime: webgpu GLB normal prepass binds the material group" {
     provide { web_runtime.Codec.Fake, std.sys.Host } {
         let bytes = std.sys.Fs.read("pkg/cherry3d/loaders/gltf/corpus/multi_primitives.glb") ?? return
