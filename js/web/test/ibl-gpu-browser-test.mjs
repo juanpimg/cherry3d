@@ -20,6 +20,21 @@ window.__err = [];
 addEventListener('error', e => __err.push(String(e.message || e.error)));
 addEventListener('unhandledrejection', e => __err.push(String(e.reason)));
 const gpuCanvas = new WeakMap();
+window.__glCtx = 0; window.__map = 0;
+const glSeen = new WeakSet();
+for (const [proto, kind] of [[HTMLCanvasElement.prototype, 'getContext'],
+  ...(typeof OffscreenCanvas !== 'undefined' ? [[OffscreenCanvas.prototype, 'getContext']] : [])]) {
+  const orig = proto[kind];
+  proto[kind] = function (type, ...a) {
+    const ctx = orig.call(this, type, ...a);
+    if (type === 'webgl2' && ctx && !glSeen.has(ctx)) { glSeen.add(ctx); window.__glCtx++; }
+    return ctx;
+  };
+}
+if (typeof GPUBuffer !== 'undefined') {
+  const orig = GPUBuffer.prototype.mapAsync;
+  GPUBuffer.prototype.mapAsync = function (...a) { window.__map++; return orig.apply(this, a); };
+}
 if (typeof GPUCanvasContext !== 'undefined') {
   const o = GPUCanvasContext.prototype.configure;
   GPUCanvasContext.prototype.configure = function (d) {
@@ -48,12 +63,14 @@ async function grabGpu(canvas) {
 window.shot = async (backend, noGpu, gltf, env) => {
   window.__cherry3dNoGpuIbl = !!noGpu;
   performance.clearResourceTimings();
+  window.__glCtx = 0; window.__map = 0;
   const c = document.createElement('canvas'); c.width = 512; c.height = 512;
   if (backend === 'webgpu') c.dataset.backend = 'webgpu';
   document.body.append(c);
   const t0 = performance.now();
   const b = await mount(c, '/repo/js/web/dist/cherry3d-web.wasm', gltf, env);
   b.pause(); b.frame(0);
+  const glCtx = window.__glCtx, mapCount = window.__map;
   let px;
   if (backend === 'webgpu') px = await grabGpu(c);
   else {
@@ -66,7 +83,7 @@ window.shot = async (backend, noGpu, gltf, env) => {
   const resources = performance.getEntriesByType('resource').map(e => e.name.split('/').pop());
   let s = '';
   if (px) for (let i = 0; i < px.length; i += 8192) s += String.fromCharCode(...px.subarray(i, i + 8192));
-  return { px: px ? btoa(s) : null, ms, resources };
+  return { px: px ? btoa(s) : null, ms, resources, glCtx, mapCount };
 };
 window.ready = true;
 </script></head><body></body></html>`;
@@ -95,6 +112,10 @@ try {
       throw new Error('webgpu: default path did not load wgsl/ibl.wgsl');
     if (cpu.resources.includes('ibl.js'))
       throw new Error(`${backend}: CPU fallback still requested ibl.js`);
+    if (backend === 'webgl2' && gpu.glCtx !== 1)
+      throw new Error(`webgl2: GPU IBL created ${gpu.glCtx} contexts (expected 1, the main one)`);
+    if (backend === 'webgpu' && gpu.mapCount !== 0)
+      throw new Error(`webgpu: GPU IBL mapped ${gpu.mapCount} readback buffers (expected 0)`);
     const mae = maeOf(Buffer.from(gpu.px, 'base64'), Buffer.from(cpu.px, 'base64'));
     if (mae == null) throw new Error(`${backend}: frame sizes differ`);
     if (mae > 2) throw new Error(`${backend}: GPU vs CPU IBL MAE=${mae} > 2`);

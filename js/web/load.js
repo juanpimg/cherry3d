@@ -28,7 +28,11 @@ const compile = async url => {
  */
 export function preload(wasmUrl, envUrl, glbUrl) {
     const pre = { workers: keep(import(new URL("workers.js", wasmUrl).href)) };
-    if (envUrl) pre.env = keep(fetch(envUrl));
+    if (envUrl) {
+        pre.env = keep(fetch(envUrl));
+        if (!globalThis.__cherry3dNoGpuIbl)
+            pre.ibl = keep(import(new URL("ibl.js", wasmUrl).href));
+    }
     if (glbUrl) {
         pre.glb = keep(fetch(glbUrl));
         pre.glbData = keep(readGlb(pre.glb, text => {
@@ -285,6 +289,25 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
         };
         if (!globalThis.__cherry3dNoGpuIbl && x.cherry3d_sdk_env_prepare) {
             const si = a[2] >>> 2, oldUsed = words()[si + 8201];
+            let ibl = null;
+            try { ibl = await (pre.ibl || import(new URL("ibl.js", wasmUrl).href)); } catch (_) {}
+            if (k.gl && ibl && ibl.warmGl) {
+                try {
+                    const tiny = new TextEncoder().encode(
+                        "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n\x00\x00\x00\x00");
+                    let c;
+                    do {
+                        const at = stage(tiny);
+                        c = x.cherry3d_sdk_env_prepare(a[2], a[3], a[12], a[13], at, tiny.length) >>> 0;
+                        x.blood_free(at, tiny.length);
+                    } while (c === 72 && (grow(), true));
+                    if (!c) {
+                        const w0 = words(), s0 = a[2] >>> 2;
+                        const so = (a[12] >>> 0) + w0[s0 + 8228], sl = w0[s0 + 8229];
+                        ibl.warmGl(k.gl, new TextDecoder().decode(new Uint8Array(x.memory.buffer, so, sl)));
+                    }
+                } catch (_) {}
+            } else if (k.device && ibl && ibl.warm) ibl.warm(k.device);
             let code;
             do {
                 const at = stage(data);
@@ -300,20 +323,29 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
             envPending = (async () => {
                 try {
                     const ww = words();
-                    const ibl = await import(new URL("ibl.js", wasmUrl).href);
-                    const res = await ibl.iblGPU(k, (a[12] >>> 0) + ww[si + 8225], ww[si + 8226],
+                    const mod = ibl || await (pre.ibl || import(new URL("ibl.js", wasmUrl).href));
+                    const res = await mod.iblGPU(k, (a[12] >>> 0) + ww[si + 8225], ww[si + 8226],
                         ww[si + 8227], (a[12] >>> 0) + ww[si + 8228], ww[si + 8229]);
-                    if (!res || !res.mips || !res.lut) throw 0;
-                    const out = bytes(), base = a[12] >>> 0, s2 = words();
+                    if (!res) throw 0;
+                    const s2 = words();
+                    s2[si + 8211] = cubeOff; s2[si + 8212] = 128; s2[si + 8213] = 6;
+                    s2[si + 8214] = lutOff; s2[si + 8215] = 16;
+                    s2[si + 8210] = 1;
+                    if (res.gpu) {
+                        if (k.setEnv) k.setEnv(res.gpu.cube, res.gpu.lut);
+                        else if (k.ibl) k.ibl(res.gpu.cube, res.gpu.lut);
+                        s2[si + 8216] = 1; s2[si + 8217] = 1;
+                        return true;
+                    }
+                    if (!res.mips || !res.lut) throw 0;
+                    const out = bytes(), base = a[12] >>> 0;
                     let cursor = cubeOff;
                     for (const m of res.mips) {
                         out.set(new Uint8Array(m.buffer, m.byteOffset, m.byteLength), base + cursor);
                         cursor += m.length * 4;
                     }
                     out.set(new Uint8Array(res.lut.buffer, res.lut.byteOffset, res.lut.byteLength), base + lutOff);
-                    s2[si + 8211] = cubeOff; s2[si + 8212] = 128; s2[si + 8213] = 6;
-                    s2[si + 8214] = lutOff; s2[si + 8215] = 16;
-                    s2[si + 8210] = 1; s2[si + 8216] = 0; s2[si + 8217] = 0;
+                    s2[si + 8216] = 0; s2[si + 8217] = 0;
                     return true;
                 } catch (_) {
                     words()[si + 8201] = oldUsed;

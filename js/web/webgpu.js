@@ -67,10 +67,16 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 // releases it (deferred one task so an immediate remount reuses it).
 let SHARED = null, SHARED_P = null;
 
-async function createShared(sources) {
+async function createShared(sourcesP) {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   const device = await adapter?.requestDevice().catch(() => null);
   if (!device) return null;
+  const sources = await sourcesP;
+  if (!Array.isArray(sources)) {
+    device.destroy();
+    console.warn(`cherry3d webgpu: unavailable${sources instanceof Error ? ` (${sources.message})` : ''}; using WebGL2`);
+    return null;
+  }
   device.addEventListener('uncapturederror', e => console.error('cherry3d webgpu:', e.error.message));
   const V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
   const layoutOf = entries => device.createBindGroupLayout({ entries: entries.map(([visibility, kind], binding) =>
@@ -330,15 +336,15 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     return null;
   }
   let shared = SHARED && !SHARED.lost ? SHARED : null;
-  let sources = shared ? shared.sources : await loadShaders().catch(e => e);
-  if (!Array.isArray(sources)) {
-    console.warn(`cherry3d webgpu: unavailable${sources instanceof Error ? ` (${sources.message})` : ''}; using WebGL2`);
-    return null;
-  }
+  const sources = shared ? shared.sources : loadShaders().catch(e => e);
   const format = navigator.gpu.getPreferredCanvasFormat();
   // Start wasm and load.js downloads before waiting for requestDevice.
   const url = new URL(wasmUrl, location.href);
   const wasmP = fetch(url);
+  const moduleP = wasmP.then(async response => WebAssembly.compileStreaming
+    ? WebAssembly.compileStreaming(response.clone())
+      .catch(async () => WebAssembly.compile(await response.arrayBuffer()))
+    : WebAssembly.compile(await response.arrayBuffer()));
   const loadP = (envUrl || gltfUrl) ? import(new URL('load.js', url).href) : 0;
   const preP = loadP ? loadP.then(m => m.preload(url, envUrl, gltfUrl)).catch(() => null) : 0;
   shared = await acquireShared(sources);
@@ -354,12 +360,14 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
 
   // `sdk_codec` is the only import this backend needs; load.js installs it.
   const core = { h: [], f: 0, device: gpu.device };
+  core.setEnv = (cube, lut) => {
+    gpu.release(gpu.cube); gpu.release(gpu.lut);
+    gpu.cube = cube; gpu.lut = lut;
+    gpu.owned.add(cube); gpu.owned.add(lut);
+    gpu.groups = {};
+  };
   const env = new Proxy({}, { get: (_, name) => name === 'sdk_codec' ? (...a) => core.c(...a) : () => {} });
-  const response = await wasmP;
-  const module = WebAssembly.compileStreaming
-    ? await WebAssembly.compileStreaming(response.clone())
-      .catch(async () => WebAssembly.compile(await response.arrayBuffer()))
-    : await WebAssembly.compile(await response.arrayBuffer());
+  const module = await moduleP;
   const instance = await WebAssembly.instantiate(module, { env });
   const wasm = instance.exports || instance.instance.exports;
   wasm.__wasm_call_ctors?.();
