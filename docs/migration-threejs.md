@@ -59,6 +59,7 @@ comprueba píxeles en Chrome headless):
 | `new THREE.SphereGeometry(0.7,16,12)` / `PlaneGeometry(8,8)` | `app.mesh({ sphere:[0.7,16,12] })` / `app.mesh({ geometry:{ plane:[8,8] } })` | `api-picking.html`, `api-lights.html` |
 | `camera.position.set(0,1.6,3.6); camera.lookAt(0,0.5,0)` | `app.camera.set({ position:[0,1.6,3.6], target:[0,0.5,0] })` (órbita con ratón incluida) | `api-cube.html` |
 | `new THREE.OrthographicCamera(l, r, t, b)` | `app.camera.set({ orthoHeight: t - b })` (el ancho sigue el aspecto; sin `ssao`/`dof`, pendiente) | `api-ortho-browser-test.mjs` |
+| `scene.fog = new THREE.Fog(color, near, far)` / `FogExp2(color, density)` | `app.fog = { color, near, far }` / `{ color, density }` | `api-fog-browser-test.mjs` |
 | `new THREE.MeshStandardMaterial({ color, roughness, metalness })` | `app.mesh({ color, roughness, metalness })` con `createScene(canvas, { standard: true })` (sin mapa de entorno) | `api-standard-browser-test.mjs` |
 | Varios `GLTFLoader.load` en una escena | `createScene(canvas, { gltf: [url, { url, position, scale }] })` | `api-models-browser-test.mjs` |
 | `new THREE.TextureLoader().load(url)` como `map` | `app.mesh({ map: await app.texture(url) })` en caja, esfera o plano | `api-texture-browser-test.mjs` |

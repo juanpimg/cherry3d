@@ -77,6 +77,7 @@ descarga:
 | `app.instances()` | `instances: true` |
 | `roughness` / `metalness` / `map` en `app.mesh()` o `app.material()` | `standard: true` |
 | `app.post` | `post: { ... }` |
+| niebla | `fog: { near, far }` o `fog: { density }` |
 | `app.onPick` | `onPick: fn` |
 | un GLB | `gltf: url` |
 | varios GLB | `gltf: [url, { url, position, rotation, scale }]` |
@@ -215,6 +216,10 @@ const orb = app.mesh({ sphere: [0.8, 32, 16], color: [3, 1.2, 0.3] });
 app.animate = seconds => { orb.position.y = Math.sin(seconds) * 0.3; };
 </script></body></html>
 ```
+
+La niebla se pide con `fog: { color, near, far }` (lineal) o `fog: { color, density }`;
+sin `color` usa `light.clear`, así que conviene que el fondo y la niebla coincidan.
+Se cambia con `app.fog = {...}` y se quita con `app.fog = null`.
 
 ## 6. Viniendo de three.js
 

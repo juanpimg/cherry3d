@@ -32,6 +32,7 @@ const DF_LIGHT_STATE = 70000, LIGHT_STRIDE = 16;
 const MAX_MESHES = 128, MAX_GEOMETRIES = 32, MAX_MATERIALS = 4096, MAT_INLINE = 32;
 const MAX_CROWD = 65536;
 const POST_FLAGS = { hdr: 1, bloom: 2, ssao: 4, fxaa: 8, taa: 16, dof: 32, msaa: 64 };
+const FOG_FLAG = 512, F_FOG = 11200;
 // ssao and dof rebuild view positions from a perspective depth buffer.
 const ORTHO_UNSUPPORTED_POST = POST_FLAGS.ssao | POST_FLAGS.dof;
 const TONEMAPS = { neutral: 0, aces: 1, agx: 2 };
@@ -155,8 +156,9 @@ export async function createScene(canvas, options = {}) {
   checkKeys(options.camera, 'camera.set');
   checkKeys(options.light, 'light');
   checkKeys(options.post, 'post');
+  checkKeys(options.fog, 'fog');
   options = sceneOptions(options);
-  const full = options.backend === 'webgpu' || options.light || options.post
+  const full = options.backend === 'webgpu' || options.light || options.post || options.fog
     || options.crowd || options.onPick || options.pointLight || options.instances || options.standard;
   const variant = full ? 'web' : (options.gltf || options.env) ? 'gltf' : 'core';
   const wasmUrl = options.wasmUrl
@@ -1012,6 +1014,26 @@ export async function createScene(canvas, options = {}) {
       if (o.ssaoIntensity !== undefined) f[60] = o.ssaoIntensity;
     },
     get post() { return si()[I_POST_FLAGS]; },
+    /** Distance fog: { color, near, far } or { color, density }; null removes it. */
+    set fog(o) {
+      fullOnly('fog');
+      const f = sf(), i = si();
+      if (!o) { i[I_POST_FLAGS] &= ~FOG_FLAG; return; }
+      checkKeys(o, 'fog');
+      const { color, density, near = 1, far = 1000 } = o;
+      const exp = density !== undefined;
+      if (exp ? !(density >= 0 && density < Infinity) : !(near >= 0 && far > near && far < Infinity))
+        throw new Error('cherry3d: fog needs density >= 0, or 0 <= near < far');
+      if (color !== undefined && !(color.length >= 3 && [0, 1, 2].every(k => color[k] >= 0 && color[k] <= 1)))
+        throw new Error('cherry3d: fog color must be [r, g, b] with values from 0 to 1');
+      f.set([exp ? 1 : 0, exp ? density : near, far, ...(color ? [color[0], color[1], color[2]] : [-1, -1, -1])], F_FOG);
+      i[I_POST_FLAGS] |= FOG_FLAG;
+    },
+    get fog() {
+      if (!(si()[I_POST_FLAGS] & FOG_FLAG)) return null;
+      const [exp, a, far, r, g, b] = sf().slice(F_FOG, F_FOG + 6);
+      return { ...(r < 0 ? {} : { color: [r, g, b] }), ...(exp ? { density: a } : { near: a, far }) };
+    },
     frame(time) {
       checkAlive();
       if (animate) animate(typeof time === 'number' ? time : sf()[0] + sf()[1], app);
@@ -1069,6 +1091,7 @@ export async function createScene(canvas, options = {}) {
   if (options.camera) camera.set(options.camera);
   if (options.light) light(options.light);
   if (options.post) app.post = options.post;
+  if (options.fog) app.fog = options.fog;
   // Not enumerable: a canvas that is serialized must not drag the app along.
   Object.defineProperty(canvas, 'cherry3dApp', { value: app, configurable: true });
   if (options.crowd && options.crowd !== true) app.crowd(options.crowd.count ?? options.crowd, options.crowd.flags ?? 0);

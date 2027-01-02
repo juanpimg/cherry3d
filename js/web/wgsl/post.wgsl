@@ -823,3 +823,19 @@ fn post_out(c: vec3f, em: vec2f) -> vec3f {
     return (textureLoad(msdepth, at, 0) + textureLoad(msdepth, at, 1)
           + textureLoad(msdepth, at, 2) + textureLoad(msdepth, at, 3)) * 0.25;
 }
+
+// Distance fog (GLSL_WEB_POST_FOG).
+@fragment fn fs_fog(v: V) -> @location(0) vec4f {
+    let o = gl_fc(v.pos);
+    let c = load_gl(t0, o);
+    let d = load_depth(o);
+    if (d >= 1.0) { return c; }
+    let mode = i32(u.ap.w + 0.5);
+    let n = u.pp.x;
+    let f = u.pp.y;
+    var z = n + d * (f - n);
+    if (mode < 2) { z = n * f / (f - d * (f - n)); }
+    var k = smoothstep(u.pp.z, u.pp.w, z);
+    if ((mode & 1) == 1) { k = 1.0 - exp(-u.pp.z * u.pp.z * z * z); }
+    return vec4f(mix(c.rgb, u.ap.rgb, k), c.a);
+}

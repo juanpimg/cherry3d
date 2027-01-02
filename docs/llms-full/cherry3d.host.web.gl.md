@@ -15,7 +15,7 @@
 
 Contexto local: [pkg/cherry3d/host.web/gl/AGENTS.md](../../pkg/cherry3d/host.web/gl/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 137 items en 18 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 138 items en 19 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `pkg/cherry3d/host.web/gl/batch.blood`
 
@@ -48,6 +48,14 @@ An empty batch.
 Accounts for one more instance and returns the texture slot its shader must
 sample, or `None` when `runs` is full. `texture` is `None` for untextured
 instances. Order is preserved, so transparency stays correct.
+
+## `pkg/cherry3d/host.web/gl/fog.blood`
+
+### `pub const GLSL_WEB_POST_FOG: str`
+
+Distance fog over the linear HDR scene colour. `pp` holds near, far and the
+linear start and end (or the density); `ap` the linear fog colour and a mode
+word: 1 exponential squared, +2 orthographic.
 
 ## `pkg/cherry3d/host.web/gl/gl.blood`
 

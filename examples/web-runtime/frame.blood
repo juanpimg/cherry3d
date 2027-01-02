@@ -540,8 +540,9 @@ pub fn build_frame_db(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32
     // Depth writes have to be on for the clear to reach the depth buffer: the
     // previous frame may have ended with transparents.
     let cur = emit_state(mut si, mut out, mut_cur, 0u32, 1u32)
-    cur = emit_cmd(mut out, cur, OP_CLEAR, std.f32.to_bits(sf[F_CLEAR_R]),
-        std.f32.to_bits(sf[F_CLEAR_G]), std.f32.to_bits(sf[F_CLEAR_B]), std.f32.to_bits(1.0f32))
+    let bg = scene_clear(si, sf)
+    cur = emit_cmd(mut out, cur, OP_CLEAR, std.f32.to_bits(bg[0u64]),
+        std.f32.to_bits(bg[1u64]), std.f32.to_bits(bg[2u64]), std.f32.to_bits(1.0f32))
     if si[I_LIGHT_FLAGS] != 0u32 {
         cur = emit_cmd(mut out, cur, OP_BIND_SHADOW_TEX, 8u32, 0u32, 0u32, 0u32)
     }

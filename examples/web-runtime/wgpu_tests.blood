@@ -242,7 +242,7 @@ test "web_runtime: webgpu draws the whole post chain natively" {
     assert wg_count(out.view_of(), WG_POST_DRAW) == 2u32
     // The complete chain needs no GL commands and never declines for post.
     si[I_POST_FLAGS] = POST_FLAG_ALL | POST_FLAG_SSR
-    assert WG_POST_SUPPORTED == POST_FLAG_ALL | POST_FLAG_SSR
+    assert WG_POST_SUPPORTED == POST_FLAG_ALL | POST_FLAG_SSR | POST_FLAG_FOG
     assert wgpu_unsupported(si.view_of()) == 0u32
     assert build_frame(mut sf, mut si, mut ev, mut out) == 3u32
     assert out[CMD_FALLBACK] == 0u32

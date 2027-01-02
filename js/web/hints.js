@@ -3,7 +3,7 @@
 // mistake now throws an error that says what to write instead.
 
 const KEYS = {
-  createScene: 'standard objects lights wasmUrl gltf env backend camera light post crowd instances pointLight onPick animate autoStart',
+  createScene: 'standard objects lights wasmUrl gltf env backend camera light post fog crowd instances pointLight onPick animate autoStart',
   mesh: 'geometry material color roughness metalness map size box sphere plane floor custom position rotation scale matrix visible',
   instances: 'geometry material color count',
   material: 'color roughness metalness map',
@@ -11,6 +11,7 @@ const KEYS = {
   pointLight: 'position direction color range spot coneCos penumbraCos shadow',
   'camera.set': 'position target fov near far orthoHeight',
   post: 'hdr bloom ssao fxaa taa dof msaa tonemap exposure bloomThreshold bloomStrength ssaoIntensity',
+  fog: 'color near far density',
   geometry: 'box size sphere plane custom',
   model: 'url position rotation scale',
   'camera.fit': 'target',

@@ -15,7 +15,7 @@
 
 Contexto local: [examples/web-runtime/AGENTS.md](../../examples/web-runtime/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 731 items en 39 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 732 items en 40 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `examples/web-runtime/abi.blood`
 
@@ -761,6 +761,12 @@ Advances the controller by `frame_ms` and returns the scale percent
 ### `pub fn sdk_dynres(mut si: [u32], enabled: u32) -> u32`
 
 Enables or disables adaptive resolution; returns the effective enable bit.
+
+## `examples/web-runtime/fog.blood`
+
+### `pub const POST_FLAG_FOG: u32`
+
+Post flag: distance fog.
 
 ## `examples/web-runtime/font_metrics.blood`
 

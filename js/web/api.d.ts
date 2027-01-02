@@ -1,5 +1,15 @@
 import type { Bridge } from './index.js';
 
+/** Linear fog from `near` to `far` (1 and 1000 by default) or, with `density`,
+ *  exponential squared. `color` defaults to `light.clear`. The background is
+ *  not fogged, and transparent surfaces take the fog of what is behind them. */
+export type FogSpec = {
+  color?: [number, number, number];
+  near?: number;
+  far?: number;
+  density?: number;
+};
+
 export type Vec2 = [number, number];
 export type Vec3 = [number, number, number];
 /** Linear RGBA array `[r, g, b]` / `[r, g, b, a]`, or a number/`'#rrggbb'`
@@ -132,6 +142,7 @@ export type SceneOptions = {
   camera?: CameraSpec;
   light?: LightSpec;
   post?: PostSpec;
+  fog?: FogSpec;
   /** A count, or `true` to only load the runtime for `app.crowd()`. */
   crowd?: boolean | number | { count: number; flags?: number };
   /** Loads the full runtime for `app.instances()`. */
@@ -255,6 +266,8 @@ export interface Cherry3D {
   clip: number;
   readonly clipCount: number;
   post: PostSpec;
+  /** Distance fog; `null` removes it. */
+  fog: FogSpec | null;
   animate?: (time: number, app: Cherry3D) => void;
   onPick?: (meshId: number | null) => void;
   /** Runs the animation callback and exactly one JS->wasm frame call. */
