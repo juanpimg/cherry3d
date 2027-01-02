@@ -208,18 +208,23 @@ test "post: SSAO uses fewer depth taps and a 5-tap bilateral apply" {
         assert apply.contains("for (int k = 0; k < 5; k++)")
         let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
         let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
-        assert wgsl.contains("for (var i = 0; i < 4; i++)")
+        assert wgsl.contains("let d0 = tanX * cb + tanY * sb;")
+        assert wgsl.contains("let d1 = tanY * cb - tanX * sb;")
+        assert wgsl.contains("horizon = horizon / f32(2);")
+        assert wgsl.contains("(occ / 4.0)")
         assert wgsl.contains("for (var k = 0; k < 5; k++)")
+        assert wgsl.contains("sample_depth_s(")
     }
 }
 
-test "post: SSAO horizon normalization matches in GLSL and WGSL" {
+test "post: SSAO horizon normalization matches each backend step count" {
     provide { std.sys.Host } {
         let glsl = cherry3d.host.web.gl.GLSL_WEB_POST_SSAO
         assert glsl.contains("horizon /= 4.0")
         let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
         let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
-        assert wgsl.contains("horizon = horizon / 4.0")
+        assert wgsl.contains("horizon = horizon / f32(2);")
+        assert wgsl.contains("(occ / 4.0)")
     }
 }
 

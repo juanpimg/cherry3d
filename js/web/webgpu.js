@@ -853,7 +853,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
         open({ colorAttachments: [{ view: target ? (target.msColor || target.color).createView()
           : context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store',
           clearValue: [fromBits(b), fromBits(c), fromBits(d), 1] }],
-        ...(target?.depth ? { depthStencilAttachment: depthAttachment(target.depth, 'discard') } : {}) });
+        ...(target?.depth ? { depthStencilAttachment: depthAttachment(target.depth, 'store') } : {}) });
       } else if (op === WG_POST_PIPELINE) {
         curProg = a;
       } else if (op === WG_POST_UNIFORM) {

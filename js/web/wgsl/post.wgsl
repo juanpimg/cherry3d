@@ -50,10 +50,12 @@ fn load_depth(ij: vec2i) -> f32 {
     let size = vec2i(textureDimensions(td));
     return textureLoad(td, vec2i(ij.x, size.y - 1 - ij.y), 0);
 }
-fn sample_depth(uv_gl: vec2f) -> f32 {
-    let size = vec2i(textureDimensions(td));
+fn sample_depth_s(uv_gl: vec2f, size: vec2i) -> f32 {
     let at = clamp(vec2i(floor(uv_gl * vec2f(size))), vec2i(0), size - vec2i(1));
     return textureLoad(td, vec2i(at.x, size.y - 1 - at.y), 0);
+}
+fn sample_depth(uv_gl: vec2f) -> f32 {
+    return sample_depth_s(uv_gl, vec2i(textureDimensions(td)));
 }
 
 fn srgb(c: vec3f) -> vec3f {
@@ -90,26 +92,26 @@ fn agx(c0: vec3f) -> vec3f {
 // Screen-space ambient occlusion (GLSL_WEB_POST_SSAO and SSAO_APPLY)
 
 fn view_pos(uv_gl: vec2f, d: f32) -> vec3f {
-    let ndc = vec4f(uv_gl * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    let ndc = vec4f(uv_gl * 2.0 - 1.0, d, 1.0);
     let p = u.m0 * ndc;
     return p.xyz / p.w;
 }
 fn ao_lin(d: f32) -> f32 {
-    let den = u.pp.y - (d * 2.0 - 1.0) * (u.pp.y - u.pp.x);
+    let den = u.pp.y - d * (u.pp.y - u.pp.x);
     return select(0.0, u.pp.x * u.pp.y / den, u.pp.y > u.pp.x + 1e-5 && den > 1e-6);
 }
 @fragment fn fs_ssao(v: V) -> @location(0) vec4f {
     let fc = gl_fc(v.pos);
     let uv = (vec2f(fc) + 0.5) / u.ap.zw;
-    let d = sample_depth(uv);
+    let dsize = vec2i(textureDimensions(td));
+    let d = sample_depth_s(uv, dsize);
     if (d >= 0.99999) { return vec4f(1.0); }
     let p = view_pos(uv, d);
     let nfc = clamp(fc, vec2i(0), vec2i(textureDimensions(t0)) - vec2i(1));
     let n = normalize(load_gl(t0, nfc).rgb * 2.0 - 1.0);
-    let ign = fract(52.9829189 * fract(0.06711056 * (f32(fc.x) + 0.5)
-                                       + 0.00583715 * (f32(fc.y) + 0.5)));
+    let ign = fract(52.9829189 * fract(0.06711056 * (f32(fc.x) + 0.5) + 0.00583715 * (f32(fc.y) + 0.5)));
     let baseAngle = 6.2831853 * ign;
-    let up = select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), abs(n.z) < 0.99);
+    let up = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), abs(n.z) < 0.99);
     let tanX = normalize(cross(up, n));
     let tanY = cross(n, tanX);
     let radius = u.pp.z;
@@ -117,51 +119,201 @@ fn ao_lin(d: f32) -> f32 {
     let m11 = u.m1[1][1];
     let near = u.pp.x;
     let far = u.pp.y;
-    let kA = 2.0 * far - near;
-    let kB = 2.0 * (far - near);
     let kNF = near * far;
     var occ = 0.0;
-    for (var s = 0; s < 8; s++) {
-        let ang = baseAngle + f32(s) * (6.2831853 / 8.0);
-        let dir = tanX * cos(ang) + tanY * sin(ang);
+    let cb = cos(baseAngle);
+    let sb = sin(baseAngle);
+    let d0 = tanX * cb + tanY * sb;
+    let d1 = tanY * cb - tanX * sb;
+    {
+        let dir = d0;
         var horizon = 0.0;
-        for (var i = 0; i < 4; i++) {
-            let uu = (f32(i) + 0.25 + fract(ign + f32(s) * 0.61803399)) / 4.0;
+        {
+            let uu = (f32(0) + 0.25 + fract(ign + f32(0) * 0.61803399)) / f32(2);
             let dist = radius * uu * uu;
             let sp = p + dir * dist;
             let invw = -1.0 / sp.z;
             let suv = vec2f(m00 * sp.x, m11 * sp.y) * invw * 0.5 + 0.5;
-            if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) { continue; }
-            let sd = sample_depth(suv);
-            if (sd >= 0.99999) { continue; }
-            let sceneDist = kNF / (kA - kB * sd);
-            let delta = (-sp.z) - sceneDist;
-            if (delta > u.ap.x) {
-                let rayLen = sqrt(dist * dist + delta * delta);
-                let range = clamp((radius * 1.4 - rayLen) / (radius * 0.4), 0.0, 1.0);
-                let elev = floor(16.0 * 3.0 * (delta / max(dist, 1e-4)) * range + 0.5) / 16.0;
-                horizon += elev;
+            if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
+                let sd = sample_depth_s(suv, dsize);
+                if (sd < 0.99999) {
+                    let sceneDist = kNF / (far - (far - near) * sd);
+                    let delta = (-sp.z) - sceneDist;
+                    if (delta > u.ap.x) {
+                        horizon += 3.0 * (delta / max(dist, 1e-4));
+                    }
+                }
             }
         }
-        horizon = horizon / 4.0;
-        // smooth slice visibility
+        {
+            let uu = (f32(1) + 0.25 + fract(ign + f32(0) * 0.61803399)) / f32(2);
+            let dist = radius * uu * uu;
+            let sp = p + dir * dist;
+            let invw = -1.0 / sp.z;
+            let suv = vec2f(m00 * sp.x, m11 * sp.y) * invw * 0.5 + 0.5;
+            if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
+                let sd = sample_depth_s(suv, dsize);
+                if (sd < 0.99999) {
+                    let sceneDist = kNF / (far - (far - near) * sd);
+                    let delta = (-sp.z) - sceneDist;
+                    if (delta > u.ap.x) {
+                        horizon += 3.0 * (delta / max(dist, 1e-4));
+                    }
+                }
+            }
+        }
+        horizon = horizon / f32(2);
+        occ += horizon * horizon / (1.0 + horizon * horizon);
+    }
+    {
+        let dir = d1;
+        var horizon = 0.0;
+        {
+            let uu = (f32(0) + 0.25 + fract(ign + f32(1) * 0.61803399)) / f32(2);
+            let dist = radius * uu * uu;
+            let sp = p + dir * dist;
+            let invw = -1.0 / sp.z;
+            let suv = vec2f(m00 * sp.x, m11 * sp.y) * invw * 0.5 + 0.5;
+            if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
+                let sd = sample_depth_s(suv, dsize);
+                if (sd < 0.99999) {
+                    let sceneDist = kNF / (far - (far - near) * sd);
+                    let delta = (-sp.z) - sceneDist;
+                    if (delta > u.ap.x) {
+                        horizon += 3.0 * (delta / max(dist, 1e-4));
+                    }
+                }
+            }
+        }
+        {
+            let uu = (f32(1) + 0.25 + fract(ign + f32(1) * 0.61803399)) / f32(2);
+            let dist = radius * uu * uu;
+            let sp = p + dir * dist;
+            let invw = -1.0 / sp.z;
+            let suv = vec2f(m00 * sp.x, m11 * sp.y) * invw * 0.5 + 0.5;
+            if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
+                let sd = sample_depth_s(suv, dsize);
+                if (sd < 0.99999) {
+                    let sceneDist = kNF / (far - (far - near) * sd);
+                    let delta = (-sp.z) - sceneDist;
+                    if (delta > u.ap.x) {
+                        horizon += 3.0 * (delta / max(dist, 1e-4));
+                    }
+                }
+            }
+        }
+        horizon = horizon / f32(2);
+        occ += horizon * horizon / (1.0 + horizon * horizon);
+    }
+    {
+        let dir = -d0;
+        var horizon = 0.0;
+        {
+            let uu = (f32(0) + 0.25 + fract(ign + f32(2) * 0.61803399)) / f32(2);
+            let dist = radius * uu * uu;
+            let sp = p + dir * dist;
+            let invw = -1.0 / sp.z;
+            let suv = vec2f(m00 * sp.x, m11 * sp.y) * invw * 0.5 + 0.5;
+            if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
+                let sd = sample_depth_s(suv, dsize);
+                if (sd < 0.99999) {
+                    let sceneDist = kNF / (far - (far - near) * sd);
+                    let delta = (-sp.z) - sceneDist;
+                    if (delta > u.ap.x) {
+                        horizon += 3.0 * (delta / max(dist, 1e-4));
+                    }
+                }
+            }
+        }
+        {
+            let uu = (f32(1) + 0.25 + fract(ign + f32(2) * 0.61803399)) / f32(2);
+            let dist = radius * uu * uu;
+            let sp = p + dir * dist;
+            let invw = -1.0 / sp.z;
+            let suv = vec2f(m00 * sp.x, m11 * sp.y) * invw * 0.5 + 0.5;
+            if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
+                let sd = sample_depth_s(suv, dsize);
+                if (sd < 0.99999) {
+                    let sceneDist = kNF / (far - (far - near) * sd);
+                    let delta = (-sp.z) - sceneDist;
+                    if (delta > u.ap.x) {
+                        horizon += 3.0 * (delta / max(dist, 1e-4));
+                    }
+                }
+            }
+        }
+        horizon = horizon / f32(2);
+        occ += horizon * horizon / (1.0 + horizon * horizon);
+    }
+    {
+        let dir = -d1;
+        var horizon = 0.0;
+        {
+            let uu = (f32(0) + 0.25 + fract(ign + f32(3) * 0.61803399)) / f32(2);
+            let dist = radius * uu * uu;
+            let sp = p + dir * dist;
+            let invw = -1.0 / sp.z;
+            let suv = vec2f(m00 * sp.x, m11 * sp.y) * invw * 0.5 + 0.5;
+            if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
+                let sd = sample_depth_s(suv, dsize);
+                if (sd < 0.99999) {
+                    let sceneDist = kNF / (far - (far - near) * sd);
+                    let delta = (-sp.z) - sceneDist;
+                    if (delta > u.ap.x) {
+                        horizon += 3.0 * (delta / max(dist, 1e-4));
+                    }
+                }
+            }
+        }
+        {
+            let uu = (f32(1) + 0.25 + fract(ign + f32(3) * 0.61803399)) / f32(2);
+            let dist = radius * uu * uu;
+            let sp = p + dir * dist;
+            let invw = -1.0 / sp.z;
+            let suv = vec2f(m00 * sp.x, m11 * sp.y) * invw * 0.5 + 0.5;
+            if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 1.0) {
+                let sd = sample_depth_s(suv, dsize);
+                if (sd < 0.99999) {
+                    let sceneDist = kNF / (far - (far - near) * sd);
+                    let delta = (-sp.z) - sceneDist;
+                    if (delta > u.ap.x) {
+                        horizon += 3.0 * (delta / max(dist, 1e-4));
+                    }
+                }
+            }
+        }
+        horizon = horizon / f32(2);
         occ += horizon * horizon / (1.0 + horizon * horizon);
     }
     let facing = 0.35 + 0.65 * clamp(n.z, 0.0, 1.0);
     var farOcc = 0.0;
-    for (var s = 0; s < 4; s++) {
-        let ang = baseAngle + f32(s) * 1.5707963;
-        let suv = clamp(uv + vec2f(cos(ang), sin(ang)) * (4.0 / u.ap.zw), vec2f(0.0), vec2f(1.0));
-        let sd = sample_depth(suv);
-        if (sd < 0.99999 && ((-p.z) - kNF / (kA - kB * sd)) > 0.2) { farOcc += 1.0; }
+    {
+        let fsuv = clamp(uv + vec2f(cos(baseAngle + f32(0) * 1.5707963), sin(baseAngle + f32(0) * 1.5707963)) * (4.0 / u.ap.zw), vec2f(0.0), vec2f(1.0));
+        let fsd = sample_depth_s(fsuv, dsize);
+        if (fsd < 0.99999 && ((-p.z) - kNF / (far - (far - near) * fsd)) > 0.2) { farOcc += 1.0; }
     }
-    let ao = clamp(1.0 - ((occ / 8.0) * facing + 0.12 * farOcc) * u.pp.w, 0.0, 1.0);
+    {
+        let fsuv = clamp(uv + vec2f(cos(baseAngle + f32(1) * 1.5707963), sin(baseAngle + f32(1) * 1.5707963)) * (4.0 / u.ap.zw), vec2f(0.0), vec2f(1.0));
+        let fsd = sample_depth_s(fsuv, dsize);
+        if (fsd < 0.99999 && ((-p.z) - kNF / (far - (far - near) * fsd)) > 0.2) { farOcc += 1.0; }
+    }
+    {
+        let fsuv = clamp(uv + vec2f(cos(baseAngle + f32(2) * 1.5707963), sin(baseAngle + f32(2) * 1.5707963)) * (4.0 / u.ap.zw), vec2f(0.0), vec2f(1.0));
+        let fsd = sample_depth_s(fsuv, dsize);
+        if (fsd < 0.99999 && ((-p.z) - kNF / (far - (far - near) * fsd)) > 0.2) { farOcc += 1.0; }
+    }
+    {
+        let fsuv = clamp(uv + vec2f(cos(baseAngle + f32(3) * 1.5707963), sin(baseAngle + f32(3) * 1.5707963)) * (4.0 / u.ap.zw), vec2f(0.0), vec2f(1.0));
+        let fsd = sample_depth_s(fsuv, dsize);
+        if (fsd < 0.99999 && ((-p.z) - kNF / (far - (far - near) * fsd)) > 0.2) { farOcc += 1.0; }
+    }
+    let ao = clamp(1.0 - ((occ / 4.0) * facing + 0.12 * farOcc) * u.pp.w, 0.0, 1.0);
     return vec4f(ao, ao, ao, 1.0);
 }
-
 @fragment fn fs_ssao_apply(v: V) -> @location(0) vec4f {
     let o = gl_fc(v.pos);
-    let res = vec2f(textureDimensions(td));
+    let dsize = vec2i(textureDimensions(td));
+    let res = vec2f(dsize);
     let zc = ao_lin(load_depth(o));
     let hi = vec2i(textureDimensions(t1)) - vec2i(1);
     var sum = 0.0;
@@ -174,7 +326,7 @@ fn ao_lin(d: f32) -> f32 {
         else if k == 4 { off = vec2i(0, -1); }
         let q = clamp(o + off, vec2i(0), hi);
         let quv = (vec2f(q) + 0.5) / res;
-        let dz = abs(zc - ao_lin(sample_depth(quv))) / max(u.pp.z, 0.01);
+        let dz = abs(zc - ao_lin(sample_depth_s(quv, dsize))) / max(u.pp.z, 0.01);
         let wd = exp(-dz * dz * 3.0);
         let w = select(1.0, 2.0, k == 0) * (0.35 + 0.65 * wd);
         sum += load_gl(t1, q).r * w;
@@ -534,7 +686,8 @@ fn post_out(c: vec3f, em: vec2f) -> vec3f {
 
 @fragment fn fs_ssao_apply_out(v: V) -> @location(0) vec4f {
     let o = gl_fc(v.pos);
-    let res = vec2f(textureDimensions(td));
+    let dsize = vec2i(textureDimensions(td));
+    let res = vec2f(dsize);
     let zc = ao_lin(load_depth(o));
     let hi = vec2i(textureDimensions(t1)) - vec2i(1);
     var sum = 0.0;
@@ -547,7 +700,7 @@ fn post_out(c: vec3f, em: vec2f) -> vec3f {
         else if k == 4 { off = vec2i(0, -1); }
         let q = clamp(o + off, vec2i(0), hi);
         let quv = (vec2f(q) + 0.5) / res;
-        let dz = abs(zc - ao_lin(sample_depth(quv))) / max(u.pp.z, 0.01);
+        let dz = abs(zc - ao_lin(sample_depth_s(quv, dsize))) / max(u.pp.z, 0.01);
         let wd = exp(-dz * dz * 3.0);
         let w = select(1.0, 2.0, k == 0) * (0.35 + 0.65 * wd);
         sum += load_gl(t1, q).r * w;
