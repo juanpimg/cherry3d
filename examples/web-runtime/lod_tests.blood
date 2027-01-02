@@ -5,7 +5,7 @@ test "lod: quadric simplification reduces triangles deterministically" {
     let vlen = 0u64
     let idx = Vec.filled<u32>(4096u64, 0u32)
     let ilen = 0u64
-    let n = geometry_sphere(mut verts, mut vlen, mut idx, mut ilen, 1.0f32, 16u32, 12u32)
+    let n = cherry3d.geometry.sphere(1.0f32, 16u32, 12u32).append_interleaved(mut verts, mut vlen, mut idx, mut ilen)
     assert n > 300u32
     let (av, ai, ae) = lod_simplify(verts.slice(0u64, vlen), idx.slice(0u64, n.to_u64()), n / 6u32)
     let (bv, bi, be) = lod_simplify(verts.slice(0u64, vlen), idx.slice(0u64, n.to_u64()), n / 6u32)
@@ -44,7 +44,7 @@ test "lod: off keeps the legacy command stream bit-exact" {
     let ibuf = Vec.filled<u32>(4096u64, 0u32)
     let vl = 0u64
     let il = 0u64
-    let ic = geometry_sphere(mut vbuf, mut vl, mut ibuf, mut il, 1.0f32, 16u32, 12u32)
+    let ic = cherry3d.geometry.sphere(1.0f32, 16u32, 12u32).append_interleaved(mut vbuf, mut vl, mut ibuf, mut il)
     let g = state_add_geometry(mut sf, mut si, 3u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
         vbuf.view_of(), vl, ibuf.view_of(), ic.to_u64())
     let m = state_add_material(mut sf, mut si, [1.0f32, 0.8f32, 0.4f32, 1.0f32])
@@ -66,7 +66,7 @@ test "lod: off keeps the legacy command stream bit-exact" {
     let ibuf2 = Vec.filled<u32>(4096u64, 0u32)
     let vl2 = 0u64
     let il2 = 0u64
-    let ic2 = geometry_sphere(mut vbuf2, mut vl2, mut ibuf2, mut il2, 1.0f32, 16u32, 12u32)
+    let ic2 = cherry3d.geometry.sphere(1.0f32, 16u32, 12u32).append_interleaved(mut vbuf2, mut vl2, mut ibuf2, mut il2)
     let g2 = state_add_geometry(mut sf2, mut si2, 3u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
         vbuf2.view_of(), vl2, ibuf2.view_of(), ic2.to_u64())
     let m2 = state_add_material(mut sf2, mut si2, [1.0f32, 0.8f32, 0.4f32, 1.0f32])
@@ -96,7 +96,7 @@ test "lod: selection uses pixel error with hysteresis and no oscillation" {
     let ibuf = Vec.filled<u32>(4096u64, 0u32)
     let vl = 0u64
     let il = 0u64
-    let ic = geometry_sphere(mut vbuf, mut vl, mut ibuf, mut il, 1.0f32, 16u32, 12u32)
+    let ic = cherry3d.geometry.sphere(1.0f32, 16u32, 12u32).append_interleaved(mut vbuf, mut vl, mut ibuf, mut il)
     let g = state_add_geometry(mut sf, mut si, 3u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32,
         vbuf.view_of(), vl, ibuf.view_of(), ic.to_u64())
     let m = state_add_material(mut sf, mut si, [1.0f32, 0.8f32, 0.4f32, 1.0f32])

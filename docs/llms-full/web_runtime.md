@@ -15,7 +15,7 @@
 
 Contexto local: [examples/web-runtime/AGENTS.md](../../examples/web-runtime/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 729 items en 39 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 726 items en 39 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `examples/web-runtime/abi.blood`
 
@@ -782,10 +782,6 @@ Builds the frame command stream and draw records; returns the draw count.
 
 ## `examples/web-runtime/geometry.blood`
 
-### `pub fn geometry_box(mut verts: [f32], mut vlen: u64, mut idx: [u32], mut ilen: u64, size: [f32]) -> u32`
-
-Appends a box as interleaved position + normal and u32 indices; returns index count.
-
 ### `pub fn geometry_data(sf: [f32], si: [u32], id: u32) -> (Vec<f32>, Vec<u32>, u32)`
 
 Returns `(vertex_floats, index_words, index_count)` of geometry `id`
@@ -799,14 +795,6 @@ index count, or 0 on invalid input.
 ### `pub fn geometry_local_box(sf: [f32], id: u32) -> math.Aabb`
 
 Local AABB of geometry `id`.
-
-### `pub fn geometry_plane(mut verts: [f32], mut vlen: u64, mut idx: [u32], mut ilen: u64, width: f32, height: f32) -> u32`
-
-Appends a plane in XY (normal +Z), returns index count.
-
-### `pub fn geometry_sphere(mut verts: [f32], mut vlen: u64, mut idx: [u32], mut ilen: u64, radius: f32, width_segments: u32, height_segments: u32) -> u32`
-
-Appends a UV sphere as interleaved position + normal and u32 indices; returns index count.
 
 ### `pub fn state_add_geometry(mut sf: [f32], mut si: [u32], kind: u32, p0: f32, p1: f32, p2: f32, p3: f32, verts: [f32], vlen: u64, idx: [u32], ilen: u64) -> u32`
 

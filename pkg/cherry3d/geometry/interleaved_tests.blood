@@ -1,0 +1,19 @@
+namespace cherry3d.geometry
+
+test "append_interleaved writes position, normal and rebased indices" {
+    let verts = Vec.filled<f32>(96u64, 0.0f32)
+    let idx = Vec.filled<u32>(16u64, 0u32)
+    let vlen = 0u64
+    let ilen = 0u64
+    let g = plane(2.0f32, 3.0f32, 1u32, 1u32)
+    let a = g.append_interleaved(mut verts, mut vlen, mut idx, mut ilen)
+    let b = g.append_interleaved(mut verts, mut vlen, mut idx, mut ilen)
+    assert(a == 6u32 && b == 6u32 && vlen == 48u64 && ilen == 12u64)
+    assert(verts[5u64] == 1.0f32 && idx[6u64] == idx[0u64] + 4u32)
+}
+
+test "smooth_normals of one triangle points along its face" {
+    let n = smooth_normals([0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32],
+        [0u32, 1u32, 2u32])
+    assert(n.len() == 9u64 && n[2u64] == 1.0f32 && n[8u64] == 1.0f32)
+}
