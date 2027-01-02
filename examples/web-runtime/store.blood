@@ -140,6 +140,9 @@ pub struct MeshStore {
     glass_valid: bool
     glass_prev_ver: u64
     glass_prev_layout: u32
+    glass_prev_zx: f32
+    glass_prev_zy: f32
+    glass_prev_zz: f32
     glass_run_sigs: Vec<u64>
     /// Last camera/layout signature of the cached chunk masks.
     mask_sig: u64
@@ -202,6 +205,9 @@ fn store_new() -> MeshStore {
         glass_valid: false,
         glass_prev_ver: 0u64,
         glass_prev_layout: 0u32,
+        glass_prev_zx: 0.0f32,
+        glass_prev_zy: 0.0f32,
+        glass_prev_zz: 0.0f32,
         glass_run_sigs: Vec.new<u64>(),
         mask_sig: 0u64,
         mask_valid: false,

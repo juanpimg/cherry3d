@@ -336,7 +336,7 @@ fn store_glass_before(a: StoreGlass, b: StoreGlass) -> bool {
 /// true when the fallback ran.
 fn store_glass_sort(mut g: Vec<StoreGlass>, almost: bool) -> bool {
     if almost {
-        let budget = g.len() * 8u64
+        let budget = g.len() * 4u64
         let moves = 0u64
         let aborted = false
         let i = 1u64
@@ -565,7 +565,10 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
         }
         plan.runs = s.glass_runs
     } else {
+        let vz = view.z_axis
+        let facing = vz.x * s.glass_prev_zx + vz.y * s.glass_prev_zy + vz.z * s.glass_prev_zz
         let use_prev = !gltf && s.glass_valid && s.glass_prev_layout == s.layout_ver
+            && facing > 0.5f32
         s.glass.clear()
         if use_prev {
             let n = s.len()
@@ -657,6 +660,10 @@ pub fn store_plan(mut s: MeshStore, sf: [f32], si: [u32], mut db: [u8], stage: u
             s.glass_run_sigs = new_sigs
             s.glass_prev_ver = s.state_ver
             s.glass_prev_layout = s.layout_ver
+            let pz = view.z_axis
+            s.glass_prev_zx = pz.x
+            s.glass_prev_zy = pz.y
+            s.glass_prev_zz = pz.z
             s.glass_steps.clear()
             for st in plan.glass {
                 match st {
