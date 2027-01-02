@@ -15,7 +15,7 @@
 
 Contexto local: [pkg/cherry3d/host.web/gl/AGENTS.md](../../pkg/cherry3d/host.web/gl/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 137 items en 17 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 137 items en 18 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `pkg/cherry3d/host.web/gl/batch.blood`
 
@@ -110,11 +110,6 @@ the same light declarations and loop as the classic simple lit shader.
 
 ## `pkg/cherry3d/host.web/gl/lights.blood`
 
-### `pub const GLSL_WEB_MAP_VS: str`
-
-Vertex shader of textured standard meshes: adds the object position and the
-object normal that picks the face of a box.
-
 ### `pub const GLSL_WEB_PBR_PUNCT_ANCHOR: str`
 
 Anchor in the punctual fragment shader where probe GI replaces irradiance.
@@ -135,14 +130,6 @@ Simple scene vertex shader with a world-position varying for punctual lights.
 Simple Lambert-like scene fragment shader with punctual lights, used only
 when the runtime has active punctual lights; the zero-light program in the
 JS bridge stays untouched.
-
-### `pub fn glsl_web_std_fs(map: bool) -> str`
-
-Metallic-roughness fragment shader for runtime meshes with a standard
-material: the direct, punctual and no-environment indirect terms of the
-glTF PBR shader, with an analytic DFG fit instead of the LUT. `pp` holds
-metalness, roughness and a linear-output flag. Shares the vertex shader of
-the simple lit program.
 
 ## `pkg/cherry3d/host.web/gl/lights_glsl.blood`
 
@@ -741,6 +728,21 @@ Uploads a `[u32]` view as little-endian bytes.
 ### `pub const GLSL_WEB_POST_SSR_FS: str`
 
 Hierarchical SSR fragment shader with binary refinement and IBL fallback.
+
+## `pkg/cherry3d/host.web/gl/standard.blood`
+
+### `pub const GLSL_WEB_MAP_VS: str`
+
+Vertex shader of textured standard meshes: adds the object position and the
+object normal that picks the face of a box.
+
+### `pub fn glsl_web_std_fs(map: bool) -> str`
+
+Metallic-roughness fragment shader for runtime meshes with a standard
+material: the direct, punctual and no-environment indirect terms of the
+glTF PBR shader, with an analytic DFG fit instead of the LUT. `pp` holds
+metalness, roughness and a linear-output flag. Shares the vertex shader of
+the simple lit program.
 
 ## `pkg/cherry3d/host.web/gl/update.blood`
 
