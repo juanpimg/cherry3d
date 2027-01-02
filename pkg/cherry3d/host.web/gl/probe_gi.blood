@@ -7,7 +7,7 @@ namespace cherry3d.host.web.gl
 
 /// SH9 probe-grid irradiance function injected into the PBR fragment shader.
 pub const GLSL_WEB_PROBE_GI_FN: str = "#ifdef PROBE_GI
-uniform sampler2D lights;
+uniform highp sampler2D lights;
 uniform vec4 tpar;
 vec3 c3d_probe_irradiance(vec3 wp, vec3 n) {
     vec3 gmin = spar.yzw;
@@ -66,7 +66,7 @@ pub const GLSL_WEB_PROBE_GI_APPLY: str = "#ifdef PROBE_GI
 /// `lights` and `tpar`).
 pub fn gi_lit_fn() -> str {
     let src = GLSL_WEB_PROBE_GI_FN
-    let a = src.replace("uniform sampler2D lights;\nuniform vec4 tpar;\n", "")
+    let a = src.replace("uniform highp sampler2D lights;\nuniform vec4 tpar;\n", "")
     let b = a.replace("#ifdef PROBE_GI", "#ifdef PROBE_GI\nuniform vec4 x13; uniform vec4 x14;")
     b.replace("spar", "x13").replace("tpar", "x14")
 }
