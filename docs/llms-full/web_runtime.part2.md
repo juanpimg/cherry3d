@@ -36,6 +36,14 @@ Punctual-lit instanced program for linear HDR post-processing input.
 
 Program id of the instanced view-normal shader (SSAO pass).
 
+### `pub const STORE_DIRTY_GAP: u64`
+
+Dirty slot ranges separated by at most this many slots merge into one upload.
+
+### `pub const STORE_DIRTY_MAX_RANGES: u64`
+
+Dirty ranges above this count (or over half the group) upload the whole group.
+
 ### `pub const STORE_MAX_RUNS: u64`
 
 Ordered transparent runs per pass before they are merged by geometry.
@@ -46,7 +54,11 @@ First buffer slot of the per-geometry instance buffers.
 
 ### `pub const STORE_SLOT_GLASS: u32`
 
-Buffer slot shared by the transparent runs.
+Buffer slot shared by the transparent runs of the GLB path.
+
+### `pub const STORE_SLOT_GLASS_BASE: u32`
+
+First buffer slot of the persistent per-run transparent buffers.
 
 ### `pub const STORE_SLOT_TIED: u32`
 
@@ -88,6 +100,7 @@ What the store draws this frame.
 - `glass`: 
 - `runs`: 
 - `tied`: Order sensitive opaque meshes: runs of equal geometry in id order.
+- `uploads`: Instance buffer uploads that do not come from the gathered db staging.
 
 ### `pub enum StoreStep`
 
@@ -98,6 +111,20 @@ One step of the transparent pass: a classic draw, or a store run.
 - `Classic`: 
 - `Run`: 
 
+### `pub struct StoreUpload`
+
+One record upload. Direct uploads read the store's contiguous record
+buffer; ranged direct uploads update a dirty slot range in place.
+
+**Miembros:**
+
+- `slot`: 
+- `dst`: 
+- `src`: 
+- `bytes`: 
+- `direct`: 
+- `range`: 
+
 ### `pub fn store_calls(plan: StorePlan) -> u64`
 
 Draw calls of the store in this plan.
@@ -105,6 +132,10 @@ Draw calls of the store in this plan.
 ### `pub fn store_emit_batch(mut sf: [f32], mut si: [u32], mut out: [u32], p: u64, batch: StoreBatch, slot: u32, upload: bool) -> u64`
 
 Uploads `batch` into `slot` when `upload`, then draws it.
+
+### `pub fn store_emit_uploads(mut si: [u32], mut out: [u32], p: u64, uploads: [StoreUpload]) -> u64`
+
+Emits the direct/range instance uploads of a plan.
 
 ### `pub fn store_init_shaders(mut si: [u32], mut db: [u8])`
 

@@ -15,7 +15,7 @@
 
 Contexto local: [examples/web-runtime/AGENTS.md](../../examples/web-runtime/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 678 items en 36 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 686 items en 37 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `examples/web-runtime/abi.blood`
 
@@ -1472,7 +1472,7 @@ Max spot lights with a shadow atlas slot.
 
 Entry point required by the package.
 
-### `pub fn sdk_frame(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32], mut df: [f32], du: [u32], mut db: [u8], time_s: f32) -> u32 needs { ProbeGl }`
+### `pub fn sdk_frame(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32], mut df: [f32], du: [u32], mut db: [u8], time_s: f32) -> u32 needs { ProbeGl, SlicePtr }`
 
 The single JS→wasm call per frame: clock, animation, events and commands.
 
@@ -2215,6 +2215,15 @@ Logarithmic cascade split distance.
 
 Selects a cube-map face index (0..5) from a direction.
 
+## `examples/web-runtime/slice_ptr.blood`
+
+### `pub fn store_bind_ptr(mut si: [u32]) needs { SlicePtr }`
+
+Refreshes the record pointer cached in the store. The record vector lives
+on the wasm heap and moves when it grows; callers refresh it once per frame
+before building commands. Frames that rebuild the layout skip direct
+uploads until the next refresh.
+
 ## `examples/web-runtime/ssr.blood`
 
 ### `pub const POST_FLAG_SSR: u32`
@@ -2234,6 +2243,10 @@ Post flag: hierarchical SSR.
 ### `pub const I_STORE_MAGIC: u64`
 
 `si` word: `MAGIC` when the store handle is valid.
+
+### `pub const I_STORE_PTR_STALE: u64`
+
+`si` word: 1 when the cached record pointer must be refreshed.
 
 ### `pub const I_STORE_VISIBLE: u64`
 
@@ -2255,6 +2268,8 @@ Large-scene mesh store: open with `store_open`, close with `store_close`.
 - `slot_of`: 
 - `id_of`: 
 - `records`: 
+- `records_ptr`: Absolute wasm address of `records`, refreshed once per frame.
+- `ptr_stale`: True when the record vector may have moved since the last refresh.
 - `boxes`: 
 - `local`: 
 - `colors`: 
@@ -2277,7 +2292,23 @@ Large-scene mesh store: open with `store_open`, close with `store_close`.
 - `cast_max`: 
 - `shapes_load`: GLB load of cached pick shapes.
 - `glass`: 
-- `masks`: 
+- `glass_prev`: Previous frame's sorted transparent list (for near-sorted reordering).
+- `glass_mark`: Per-slot marks used while rebuilding the transparent list.
+- `glass_steps`: Cached transparent steps and their camera/layout signature.
+- `glass_runs`: 
+- `glass_sig`: 
+- `glass_valid`: 
+- `glass_prev_ver`: 
+- `glass_prev_layout`: 
+- `glass_prev_zx`: 
+- `glass_prev_zy`: 
+- `glass_prev_zz`: 
+- `glass_run_sigs`: 
+- `mask_sig`: Last camera/layout signature of the cached chunk masks.
+- `mask_valid`: Whether `mask_cache` matches `mask_sig`.
+- `mask_cache`: Cached visibility mask of every chunk.
+- `mask_rounds`: Chunk culls run (diagnostics).
+- `state_ver`: Bumped when transforms, visibility, layout or colours change.
 - `area`: Chunk area sum and post-layout value.
 - `layout_ver`: Bumped when slot layout and records are rebuilt.
 - `laid_area`: 
@@ -2312,6 +2343,10 @@ Shows or hides mesh `id`; unknown ids are ignored.
 ### `pub fn MeshStore.truncate(mut s: MeshStore, keep: u64)`
 
 Removes all meshes with id >= `keep`; earlier ids stay stable.
+
+### `pub const STORE_BOX: u64`
+
+f32 words per mesh bounds: centre vec4 + extent vec4 (16-byte aligned).
 
 ### `pub const STORE_CHUNK: u64`
 
@@ -2357,6 +2392,7 @@ A run of up to `STORE_CHUNK` slots of one group.
 - `area`: Half surface area of the bounds.
 - `moved`: A mesh moved: bounds stale.
 - `changed`: A record changed since last upload.
+- `dirty`: Slots whose record changed since last upload.
 
 ### `pub struct StoreGlass`
 
