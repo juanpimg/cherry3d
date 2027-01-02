@@ -200,6 +200,29 @@ test "post: SSAO flag emits its program, ping-pong targets and depth pass" {
     assert mut_ping == 2u32
 }
 
+test "post: SSAO uses fewer depth taps and a 5-tap bilateral apply" {
+    provide { std.sys.Host } {
+        let glsl = cherry3d.host.web.gl.GLSL_WEB_POST_SSAO
+        assert glsl.contains("const int STEPS = 4;")
+        let apply = cherry3d.host.web.gl.GLSL_WEB_POST_SSAO_APPLY
+        assert apply.contains("for (int k = 0; k < 5; k++)")
+        let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
+        let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+        assert wgsl.contains("for (var i = 0; i < 4; i++)")
+        assert wgsl.contains("for (var k = 0; k < 5; k++)")
+    }
+}
+
+test "post: SSAO horizon normalization matches in GLSL and WGSL" {
+    provide { std.sys.Host } {
+        let glsl = cherry3d.host.web.gl.GLSL_WEB_POST_SSAO
+        assert glsl.contains("horizon /= 4.0")
+        let bytes = std.sys.Fs.read("js/web/wgsl/post.wgsl") ?? return
+        let wgsl = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+        assert wgsl.contains("horizon = horizon / 4.0")
+    }
+}
+
 test "post: FXAA flag emits its program and one extra full-screen pass" {
     let (sf, si, ev, out) = post_test_state()
     let mut_sf = sf

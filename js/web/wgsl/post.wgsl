@@ -104,8 +104,10 @@ fn ao_lin(d: f32) -> f32 {
     let d = sample_depth(uv);
     if (d >= 0.99999) { return vec4f(1.0); }
     let p = view_pos(uv, d);
-    let n = normalize(load_gl(t0, fc).rgb * 2.0 - 1.0);
-    let ign = fract(52.9829189 * fract(0.06711056 * f32(fc.x) + 0.00583715 * f32(fc.y)));
+    let nfc = clamp(fc, vec2i(0), vec2i(textureDimensions(t0)) - vec2i(1));
+    let n = normalize(load_gl(t0, nfc).rgb * 2.0 - 1.0);
+    let ign = fract(52.9829189 * fract(0.06711056 * (f32(fc.x) + 0.5)
+                                       + 0.00583715 * (f32(fc.y) + 0.5)));
     let baseAngle = 6.2831853 * ign;
     let up = select(vec3f(0.0, 0.0, 1.0), vec3f(1.0, 0.0, 0.0), abs(n.z) < 0.99);
     let tanX = normalize(cross(up, n));
@@ -123,8 +125,8 @@ fn ao_lin(d: f32) -> f32 {
         let ang = baseAngle + f32(s) * (6.2831853 / 8.0);
         let dir = tanX * cos(ang) + tanY * sin(ang);
         var horizon = 0.0;
-        for (var i = 0; i < 6; i++) {
-            let uu = (f32(i) + 0.25 + fract(ign + f32(s) * 0.61803399)) / 6.0;
+        for (var i = 0; i < 4; i++) {
+            let uu = (f32(i) + 0.25 + fract(ign + f32(s) * 0.61803399)) / 4.0;
             let dist = radius * uu * uu;
             let sp = p + dir * dist;
             let invw = -1.0 / sp.z;
@@ -141,6 +143,7 @@ fn ao_lin(d: f32) -> f32 {
                 horizon += elev;
             }
         }
+        horizon = horizon / 4.0;
         // smooth slice visibility
         occ += horizon * horizon / (1.0 + horizon * horizon);
     }
@@ -158,24 +161,26 @@ fn ao_lin(d: f32) -> f32 {
 
 @fragment fn fs_ssao_apply(v: V) -> @location(0) vec4f {
     let o = gl_fc(v.pos);
-    let res = vec2f(textureDimensions(t1));
-    let uv = (vec2f(o) + 0.5) / res;
-    let delta = 1.5 / res;
+    let res = vec2f(textureDimensions(td));
     let zc = ao_lin(load_depth(o));
+    let hi = vec2i(textureDimensions(t1)) - vec2i(1);
     var sum = 0.0;
     var wsum = 0.0;
-    for (var j = -1; j <= 1; j++) {
-        for (var i = -1; i <= 1; i++) {
-            let q = uv + vec2f(f32(i), f32(j)) * delta;
-            let dz = abs(zc - ao_lin(sample_depth(q))) / max(u.pp.z, 0.01);
-            let wd = exp(-dz * dz * 3.0);
-            let ws = f32(select(1, 2, i == 0) * select(1, 2, j == 0));
-            let w = ws * (0.35 + 0.65 * wd);
-            sum += sample_gl(t1, q).r * w;
-            wsum += w;
-        }
+    for (var k = 0; k < 5; k++) {
+        var off = vec2i(0);
+        if k == 1 { off = vec2i(1, 0); }
+        else if k == 2 { off = vec2i(-1, 0); }
+        else if k == 3 { off = vec2i(0, 1); }
+        else if k == 4 { off = vec2i(0, -1); }
+        let q = clamp(o + off, vec2i(0), hi);
+        let quv = (vec2f(q) + 0.5) / res;
+        let dz = abs(zc - ao_lin(sample_depth(quv))) / max(u.pp.z, 0.01);
+        let wd = exp(-dz * dz * 3.0);
+        let w = select(1.0, 2.0, k == 0) * (0.35 + 0.65 * wd);
+        sum += load_gl(t1, q).r * w;
+        wsum += w;
     }
-    let ao = select(sample_gl(t1, uv).r, sum / wsum, wsum > 0.0);
+    let ao = select(0.0, sum / wsum, wsum > 0.0);
     return vec4f(load_gl(t0, o).rgb * ao, 1.0);
 }
 

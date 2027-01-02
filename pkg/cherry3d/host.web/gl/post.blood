@@ -204,7 +204,7 @@ void main() {
 """
 
 /// Screen-space ambient occlusion: GTAO-style horizon integration with 8
-/// azimuth slices x 6 geometric radial steps, interleaved-gradient-noise
+/// azimuth slices x 4 geometric radial steps, interleaved-gradient-noise
 /// rotation and smooth range falloff.
 pub const GLSL_WEB_POST_SSAO: str = """
 #version 300 es
@@ -231,7 +231,8 @@ void main() {
     float d = texture(nmap, uv).r;
     if (d >= 0.99999) { out_color = vec4(1.0); return; }
     vec3 p = view_pos(uv, d);
-    vec3 n = normalize(texelFetch(bmap, ivec2(gl_FragCoord.xy), 0).rgb * 2.0 - 1.0);
+    ivec2 nfc = clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(bmap, 0) - 1);
+    vec3 n = normalize(texelFetch(bmap, nfc, 0).rgb * 2.0 - 1.0);
     // Interleaved gradient noise: blue-noise spectrum, no 4x4 tile repetition.
     float ign = fract(52.9829189 * fract(0.06711056 * gl_FragCoord.x
                                       + 0.00583715 * gl_FragCoord.y));
@@ -248,7 +249,7 @@ void main() {
     float kNF = near * far;
     float occ = 0.0;
     const int SLICES = 8;
-    const int STEPS = 6;
+    const int STEPS = 4;
     for (int s = 0; s < SLICES; s++) {
         float ang = baseAngle + float(s) * (6.2831853 / float(SLICES));
         vec3 dir = tanX * cos(ang) + tanY * sin(ang);
@@ -271,7 +272,7 @@ void main() {
                 horizon += elev;
             }
         }
-        horizon /= 6.0;
+        horizon /= 4.0;
         // Cosine-weighted hemisphere visibility of the measured horizon.
         // smooth slice visibility
         occ += horizon * horizon / (1.0 + horizon * horizon);
@@ -291,8 +292,8 @@ void main() {
 }
 """
 
-/// SSAO depth-guided bilateral blur in 9 bilinear taps and multiply onto
-/// linear HDR colour (depth-derived normal weighting in both backends).
+/// SSAO depth-guided 5-tap cross bilateral blur and multiply onto linear HDR
+/// colour (depth-derived normal weighting in both backends).
 pub const GLSL_WEB_POST_SSAO_APPLY: str = """
 #version 300 es
 precision highp float;
@@ -306,22 +307,22 @@ float lin(float d) {
 }
 void main() {
     ivec2 o = ivec2(gl_FragCoord.xy);
-    vec2 res = vec2(textureSize(nmap, 0));
+    vec2 res = vec2(textureSize(emap, 0));
     vec2 uv = (vec2(o) + 0.5) / res;
-    vec2 d = 1.5 / res;
     float zc = lin(texture(emap, uv).r);
+    ivec2 hi = textureSize(nmap, 0) - 1;
     float sum = 0.0, wsum = 0.0;
-    for (int j = -1; j <= 1; j++)
-        for (int i = -1; i <= 1; i++) {
-            vec2 q = uv + vec2(float(i), float(j)) * d;
-            float dz = abs(zc - lin(texture(emap, q).r)) / max(pp.z, 0.01);
-            float wd = exp(-dz * dz * 3.0);
-            float ws = float((i == 0 ? 2 : 1) * (j == 0 ? 2 : 1));
-            float w = ws * (0.35 + 0.65 * wd);
-            sum += texture(nmap, q).r * w;
-            wsum += w;
-        }
-    float ao = wsum > 0.0 ? sum / wsum : texture(nmap, uv).r;
+    for (int k = 0; k < 5; k++) {
+        ivec2 off = k == 0 ? ivec2(0) : (k == 1 ? ivec2(1, 0)
+            : (k == 2 ? ivec2(-1, 0) : (k == 3 ? ivec2(0, 1) : ivec2(0, -1))));
+        ivec2 q = clamp(o + off, ivec2(0), hi);
+        float dz = abs(zc - lin(texture(emap, (vec2(q) + 0.5) / res).r)) / max(pp.z, 0.01);
+        float wd = exp(-dz * dz * 3.0);
+        float w = (k == 0 ? 2.0 : 1.0) * (0.35 + 0.65 * wd);
+        sum += texelFetch(nmap, q, 0).r * w;
+        wsum += w;
+    }
+    float ao = wsum > 0.0 ? sum / wsum : 0.0;
     out_color = vec4(texelFetch(bmap, o, 0).rgb * ao, 1.0);
 }
 """
