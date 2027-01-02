@@ -1,0 +1,3 @@
+scoreboard: three r188, 1920x1080, 2 cases, loads=5, frames=240
+  pbr_accuracy@gl2             c=  0.098 t=   0.13 ratio= 1.327 gana         var=default MAE=0.4334
+  pbr_accuracy@wgpu            c=  0.054 t=   0.23 ratio= 4.259 gana         var=default MAE=0.4321

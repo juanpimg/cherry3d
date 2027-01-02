@@ -272,6 +272,17 @@ fn gltf_solo_opaque(df: [f32], du: [u32], draws: [GltfDrawSort]) -> u64 {
     n
 }
 
+/// True when `mat` appears in the sorted solo draw list.
+fn gltf_mat_used(du: [u32], draws: [GltfDrawSort], mat: u64) -> bool {
+    let k = 0u64
+    while k < draws.len() {
+        let d = draws[k].id.to_u64()
+        if du[DU_DRAW_BASE + d * DU_DRAW_STRIDE + 3u64].to_u64() == mat { return true }
+        k += 1u64
+    }
+    false
+}
+
 /// One PBR colour pass: the solo draws, and with instances the opaque ones
 /// first, then the blended tail back-to-front.
 fn emit_pbr_colour(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut out: [u32],
@@ -518,9 +529,15 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
         let vm = 0u64
         let vmc = si[I_GLTF_MAT_COUNT].to_u64()
         while vm < vmc {
-            let vo = DU_MAT_LIN_VARIANT_BASE + vm * DU_MAT_VARIANT_STRIDE
-            p = emit_program_def(mut out, p, (100u32 + vm.to_u32()), si[I_GLTF_VS_OFF],
-                si[I_GLTF_VS_LEN], du[vo], du[vo + 1u64])
+            let mf = DF_MAT_BASE + vm * DF_MAT_STRIDE
+            let blend = if df[mf + 13u64] > 1.5f32 { 1u32 } else { 0u32 }
+            let trans = std.f32.from_bits(du[DU_MAT_PHYS_BASE + vm * DU_MAT_PHYS_STRIDE + 2u64]) > 0.0f32
+            if gltf_mat_used(du, draws.view_of(), vm)
+                && (post_on || (blend == 0u32 && !trans)) {
+                let vo = DU_MAT_LIN_VARIANT_BASE + vm * DU_MAT_VARIANT_STRIDE
+                p = emit_program_def(mut out, p, (100u32 + vm.to_u32()), si[I_GLTF_VS_OFF],
+                    si[I_GLTF_VS_LEN], du[vo], du[vo + 1u64])
+            }
             vm += 1u64
         }
         si[I_GLTF_PBR_LIN_READY] = 1u32
@@ -530,9 +547,11 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
         let vm = 0u64
         let vmc = si[I_GLTF_MAT_COUNT].to_u64()
         while vm < vmc {
-            let vo = DU_MAT_VARIANT_BASE + vm * DU_MAT_VARIANT_STRIDE
-            p = emit_program_def(mut out, p, (2u32 + vm.to_u32()), si[I_GLTF_VS_OFF],
-                si[I_GLTF_VS_LEN], du[vo], du[vo + 1u64])
+            if gltf_mat_used(du, draws.view_of(), vm) {
+                let vo = DU_MAT_VARIANT_BASE + vm * DU_MAT_VARIANT_STRIDE
+                p = emit_program_def(mut out, p, (2u32 + vm.to_u32()), si[I_GLTF_VS_OFF],
+                    si[I_GLTF_VS_LEN], du[vo], du[vo + 1u64])
+            }
             vm += 1u64
         }
         si[I_GLTF_PBR_READY] = 1u32

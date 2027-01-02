@@ -50,7 +50,9 @@
     "dist/cherry3d-draco.wasm",
     "dist/cherry3d-ktx2.wasm",
     "dist/workers.js",
-    "dist/load.js"
+    "dist/load.js",
+    "dist/ibl.js",
+    "wgsl/ibl.wgsl"
   ],
   "scripts": {
     "build:wasm": "bash build.sh",

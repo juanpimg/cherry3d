@@ -25,7 +25,7 @@ import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { launch } from './wgpu-harness.mjs';
 import { writeFixtures } from './scoreboard-fixtures.mjs';
-import { stats } from '../../../bench/browser/suite-common.js';
+import { stats, comparePixels } from '../../../bench/browser/suite-common.js';
 import { EXACT_SCENE_FIXTURE } from '../../../bench/browser/exact-scene-fixture.js';
 import { sceneBytesJs, compareSceneBytes } from '../../../bench/browser/exact-render.js';
 
@@ -385,23 +385,58 @@ async function main() {
     // Time to first frame from a fresh build per engine, alternating.
     for (const c of selected.filter(x => x.kind === 'first')) for (const backend of BACKENDS) {
       const spec = { id: c.id, backend, ...SPEC };
-      const ms = { cherry: [], three: [] };
+      const ms = { cherry: [], three: [] }, px = {};
       for (let load = 0; load < LOADS; load++) {
         if (load % 3 === 0) { await s.close(); s = await openSession(); }
-        else await s.goto('/score.html', 'window.scoreReady === true');
         for (const which of load % 2 === 0 ? ['cherry', 'three'] : ['three', 'cherry']) {
-          const r = await s.evalJS(`window.scoreFirstFrame(${JSON.stringify(backend)}, ${JSON.stringify(spec)}, ${JSON.stringify(which)})`);
-          if (r?.ms != null) ms[which].push(r.ms);
+          // Fresh document per measurement: one engine, one canvas, one context.
+          await s.goto('/score.html', 'window.scoreReady === true');
+          const capture = load === 0;
+          const r = await s.evalJS(`window.scoreFirstFrame(${JSON.stringify(backend)}, ${JSON.stringify(spec)}, ${JSON.stringify(which)}, ${capture})`);
+          if (r?.ms != null) {
+            ms[which].push(r.ms);
+            if (capture && r.pixels) px[which] = Buffer.from(r.pixels, 'base64');
+          }
         }
       }
       const a = summarize(ms.cherry, 1), b = summarize(ms.three, 1);
       const ratio = a.median && b.median ? +(b.median / a.median).toFixed(3) : null;
+      let validation = null, invalidReasons = null;
+      if (px.cherry && px.three) {
+        const cmp = comparePixels(px.cherry, px.three);
+        const stats = px => {
+          const n = px.length / 4, bg = [px[0], px[1], px[2]];
+          let nonBg = 0; const colors = new Set();
+          for (let i = 0; i < px.length; i += 4) {
+            if (Math.max(Math.abs(px[i] - bg[0]), Math.abs(px[i + 1] - bg[1]),
+              Math.abs(px[i + 2] - bg[2])) > 6) nonBg++;
+            colors.add(((px[i] >> 3) << 10) | ((px[i + 1] >> 3) << 5) | (px[i + 2] >> 3));
+          }
+          return { nonBg, nonBgPct: +(100 * nonBg / Math.max(1, n)).toFixed(3), colors: colors.size };
+        };
+        const sc = stats(px.cherry), st = stats(px.three);
+        validation = { mae: cmp.mean_abs_channel_diff, max: cmp.max_channel_diff,
+          exactRatio: cmp.exact_ratio, sameImage: cmp.mean_abs_channel_diff <= 2,
+          cherry: sc, three: st };
+        const reasons = [];
+        if (!validation.sameImage) reasons.push(`MAE=${validation.mae} > 2 entre motores`);
+        if (sc.nonBg < 300 || st.nonBg < 300)
+          reasons.push(`píxeles no fondo c=${sc.nonBg} t=${st.nonBg} (mín 300)`);
+        if (sc.colors < 2 || st.colors < 2)
+          reasons.push(`pocos colores c=${sc.colors} t=${st.colors}`);
+        validation.valid = reasons.length === 0;
+        if (reasons.length) invalidReasons = reasons;
+      } else {
+        invalidReasons = ['no se pudo capturar el frame final de ambos motores'];
+      }
+      const verdict = invalidReasons ? 'no válida'
+        : verdictOf(a.median, b.median, null, a.interval, b.interval);
       cases.push({ id: c.id + '@' + (backend === 'webgl2' ? 'gl2' : 'wgpu'),
         label: c.label + ' · ' + (backend === 'webgl2' ? 'WebGL2' : 'WebGPU'),
         metric: 'ms hasta primer frame', unit: 'ms', primary: 'mount → 1 frame sync',
-        conditions: `${c.label}; ${LOADS} cargas alternas; ${W}x${H}; ${backend}`,
+        conditions: `${c.label}; ${LOADS} cargas alternas; ${W}x${H}; ${backend}; un motor y documento nuevos por medición`,
         cherry: { ...a, wallMs: a.median }, three: { ...b, wallMs: b.median },
-        ratio, verdict: verdictOf(a.median, b.median, null, a.interval, b.interval),
+        ratio, verdict, validation, invalidReasons,
         cause: c.cause, fixFile: c.fixFile });
     }
   } finally { await s.close(); }

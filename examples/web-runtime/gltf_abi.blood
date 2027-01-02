@@ -156,6 +156,16 @@ pub const I_ENV_LEVELS: u64 = 8213u64
 pub const I_ENV_LUT_OFF: u64 = 8214u64
 /// Edge size of the BRDF LUT.
 pub const I_ENV_LUT_SIZE: u64 = 8215u64
+/// Byte offset of the decoded equirectangular f32 pixels for the GPU IBL path.
+pub const I_ENV_EQ_OFF: u64 = 8225u64
+/// Width in pixels of the decoded equirectangular HDR image.
+pub const I_ENV_EQ_W: u64 = 8226u64
+/// Height in pixels of the decoded equirectangular HDR image.
+pub const I_ENV_EQ_H: u64 = 8227u64
+/// Byte offset of the packed GLSL IBL shader sources in `db`.
+pub const I_ENV_GLSL_OFF: u64 = 8228u64
+/// Byte length of the packed GLSL IBL shader sources.
+pub const I_ENV_GLSL_LEN: u64 = 8229u64
 /// Flag set once the environment cubemap was uploaded for this GL context.
 pub const I_ENV_UPLOADED: u64 = 8216u64
 /// Flag set once the BRDF LUT was uploaded for this GL context.

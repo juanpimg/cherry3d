@@ -19,8 +19,12 @@ if(r){out=new Uint8Array(x.memory.buffer,r+4,new Uint32Array(x.memory.buffer,r,1
 catch{delete M[op]}
 postMessage({ready,out},out?[out.buffer]:[])};`;
 
-const compile = url => WebAssembly.compileStreaming(fetch(url))
-    .catch(async () => WebAssembly.compile(await (await fetch(url)).arrayBuffer()));
+const compile = async url => {
+    const response = await fetch(url);
+    if (!WebAssembly.compileStreaming) return WebAssembly.compile(await response.arrayBuffer());
+    try { return await WebAssembly.compileStreaming(response.clone()); }
+    catch { return WebAssembly.compile(await response.arrayBuffer()); }
+};
 
 /**
  * Starts compiling only the codec modules `ops` needs while the GLB is parsed.

@@ -23,6 +23,11 @@ import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mount } from '/repo/js/web/index.js';
 import { createScene } from '/repo/js/web/api.js';
+// Warm the deferred bridge modules before the first_frame clock so both engines
+// start with their JS already imported (three's loaders are imported above).
+import '/repo/js/web/webgpu.js';
+import '/repo/js/web/dist/load.js';
+import '/repo/js/web/dist/workers.js';
 
 const W = 1920, H = 1080, DT = 1 / 60;
 const YAW = 0.6, PITCH = 0.5, SPACING = 1.5;
@@ -52,6 +57,7 @@ const place = (i, n) => {
     geom: (col + row) % 2, mat: (i * 7 + Math.floor(i / 13)) % 4, rot: (i % 628) * 0.01 };
 };
 const dbOf = app => new Uint8Array(app.bridge.exports.memory.buffer, app.bridge.state.db, 67108864);
+const ffMark = k => { if (window.__ff) window.__ff[k] = +(performance.now() - window.__ff.t0).toFixed(1); };
 
 // ---- uniform GPU/JS memory instrumentation (off except in memory passes) ----
 window.__trackMem = false;
@@ -646,19 +652,47 @@ function matchShadowPass(b, root) {
 
 // ---- case builders: id -> (backend, spec) => { cherry, three } or { cherry, threeVariants } ----
 const builders = {
-  first_frame: async (backend, spec) => {
-    const cherry = await cherryBase(backend, { n: 1, gltf: spec.gltf, env: spec.env });
-    cherry.step(0);
+  first_frame: async (backend, spec, which) => {
+    if (which === 'cherry') {
+      ffMark('cherry_build_start');
+      const cherry = await cherryBase(backend, { n: 1, gltf: spec.gltf, env: spec.env });
+      ffMark('cherry_mounted');
+      return { cherry };
+    }
+    ffMark('three_build_start');
     const b = await threeBase(backend, 1);
+    ffMark('three_renderer');
+    b.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    b.renderer.setClearColor(new THREE.Color().setRGB(CLEAR[0], CLEAR[1], CLEAR[2], THREE.SRGBColorSpace), 1);
     const g0 = (await loadGltfScene(spec.gltf)).scene;
-    b.scene.add(g0); matchShadowPass(b, g0);
+    ffMark('three_gltf');
+    g0.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    b.scene.add(g0);
+    // Cherry's default glTF pass shadows the main directional light with a
+    // 1024 ortho map around the scene bounds; give three.js the same shadow.
+    b.renderer.shadowMap.enabled = true; b.renderer.shadowMap.type = THREE.PCFShadowMap;
+    const bs = new THREE.Box3().setFromObject(g0).getBoundingSphere(new THREE.Sphere());
+    const r = bs.radius || 1, ext = r * 1.15 + 0.05, dist = r * 2.5 + 0.5;
+    const ldir = new THREE.Vector3(...LDIR).normalize();
+    b.sun.position.copy(bs.center).addScaledVector(ldir, dist);
+    b.sun.target.position.copy(bs.center); b.scene.add(b.sun.target);
+    b.sun.castShadow = true; b.sun.shadow.mapSize.set(1024, 1024);
+    b.sun.shadow.bias = -0.0015; b.sun.shadow.normalBias = 0;
+    const sc = b.sun.shadow.camera;
+    sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext;
+    sc.near = Math.max(dist - r * 1.6, 0.01); sc.far = dist + r * 1.6 + 0.1;
+    sc.updateProjectionMatrix();
     if (spec.env) {
       const hdr = await new HDRLoader().loadAsync(spec.env);
+      ffMark('three_hdr');
       const pm = pmremOf(b);
       b.scene.environment = pm.fromEquirectangular(hdr).texture;
       b.scene.environmentIntensity = 1; hdr.dispose(); pm.dispose();
+      ffMark('three_env');
     }
-    return { cherry, three: wrapThree(b) };
+    b.sun.intensity = 1; b.ambient.intensity = 0.25;
+    ffMark('three_built');
+    return { three: wrapThree(b) };
   },
   meshes_1: async (backend) => {
     const cherry = await cherryBase(backend, { n: 1 });
@@ -1601,16 +1635,34 @@ window.scoreResourceCycle = async (which, backend, rounds = 8) => {
     gpuAllocBytes: memByOwner[which].gpu };
 };
 
-window.scoreFirstFrame = async (backend, spec, which) => {
+window.scoreFirstFrame = async (backend, spec, which, capture = false) => {
   const t0 = performance.now();
-  const r = await builders[spec.id](backend, spec);
+  window.__ff = { t0 };
+  ffMark('start');
+  const r = await builders[spec.id](backend, spec, which);
   const e = which === 'cherry' ? r.cherry : (r.three || r.threeVariants?.default);
   if (!e || e.unsupported) return { unsupported: e?.unsupported || 'setup failed', ms: null };
-  e.step(0); await syncEngine(e);
+  ffMark('before_step');
+  e.step(0); ffMark('frame_submitted');
+  await syncEngine(e); ffMark('frame_synced');
   const ms = +(performance.now() - t0).toFixed(3);
   const info = e.info();
+  const marks = { ...window.__ff }; delete marks.t0;
+  let pixels = null;
+  if (capture) {
+    // WebGPU: after the fence the presented texture is gone; draw frame 0
+    // again (same static scene) and copy it before the swap.
+    if (e.backend === 'webgpu') e.step(0);
+    const px = await grabEngine(e);
+    if (px) {
+      let str = '';
+      for (let i = 0; i < px.length; i += 8192)
+        str += String.fromCharCode.apply(null, px.subarray(i, i + 8192));
+      pixels = btoa(str);
+    }
+  }
   for (const x of [r.cherry, r.three, ...Object.values(r.threeVariants || {})]) x?.dispose?.();
-  return { ms, info };
+  return { ms, info, marks, ...(capture ? { pixels } : {}) };
 };
 
 window.scoreMemory = async (which) => {

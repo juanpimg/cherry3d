@@ -15,7 +15,7 @@
 
 Contexto local: [examples/web-runtime/AGENTS.md](../../examples/web-runtime/AGENTS.md) · tabla de paquetes: [docs/packages.md](../packages.md).
 
-API pública documentada: 686 items en 37 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
+API pública documentada: 728 items en 39 ficheros. Cada firma y su doc comment vienen del compilador (`blood map --sig --docs` y `blood show --docs`); los `impl` que genera `@derive` no se listan porque no llevan doc comment propio.
 
 ## `examples/web-runtime/abi.blood`
 
@@ -676,6 +676,14 @@ Meshes overlap their neighbours, sharing their top and bottom planes.
 
 `si` word: requested number of crowd meshes (0 = no crowd).
 
+### `pub const I_CROWD_PALETTES: u64`
+
+`si` word: skeleton palettes evaluated by the last animation update.
+
+### `pub const I_CROWD_PHASE: u64`
+
+`si` word: nonzero gives every crowd GLB instance its own phase/palette.
+
 ### `pub fn crowd_gltf(mut sf: [f32], mut si: [u32], df: [f32], du: [u32])`
 
 `I_CROWD_N` instances of each GLB draw, spaced by model size; instance
@@ -834,6 +842,18 @@ Registers geometry `kind` (box/sphere/plane/custom) and its AABB; custom
 buffers are copied, builtins regenerate on upload.
 
 ## `examples/web-runtime/gi.blood`
+
+### `pub const GI_DB_BASE: u64`
+
+Reserved `db` base for generated GI PBR variants (32 MiB, past shaders/prims).
+
+### `pub const GI_ROWS: u32`
+
+Atlas rows needed for all probes.
+
+### `pub const GI_W: u32`
+
+Width of the atlas in texels (9 SH coefficients per probe, 28 probes/row).
 
 ### `pub const I_GI_ENABLED: u64`
 
@@ -1025,6 +1045,26 @@ u32 words per skin joint table entry.
 
 Byte offset of the prefiltered cubemap mip chain in `db`.
 
+### `pub const I_ENV_EQ_H: u64`
+
+Height in pixels of the decoded equirectangular HDR image.
+
+### `pub const I_ENV_EQ_OFF: u64`
+
+Byte offset of the decoded equirectangular f32 pixels for the GPU IBL path.
+
+### `pub const I_ENV_EQ_W: u64`
+
+Width in pixels of the decoded equirectangular HDR image.
+
+### `pub const I_ENV_GLSL_LEN: u64`
+
+Byte length of the packed GLSL IBL shader sources.
+
+### `pub const I_ENV_GLSL_OFF: u64`
+
+Byte offset of the packed GLSL IBL shader sources in `db`.
+
 ### `pub const I_ENV_LEVELS: u64`
 
 Number of cubemap mip levels.
@@ -1048,6 +1088,10 @@ Edge size of the environment cubemap level 0.
 ### `pub const I_ENV_UPLOADED: u64`
 
 Flag set once the environment cubemap was uploaded for this GL context.
+
+### `pub const I_GLTF_ANIM_END: u64`
+
+`si` word: end of the animation key/value region in `df` (first free word).
 
 ### `pub const I_GLTF_CLIP: u64`
 
@@ -1410,12 +1454,19 @@ Reads a column-major `Mat4` from `df` at float offset `off`.
 
 Writes a column-major `Mat4` into `df` at float offset `off`.
 
-### `pub fn gltf_animate(sf: [f32], si: [u32], mut df: [f32], du: [u32])`
+### `pub fn gltf_animate(sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut db: [u8])`
 
 Samples the active clip at `sf[F_TIME]`, updates node locals, morph weights,
 node world matrices and skin palette matrices.
 
 ## `examples/web-runtime/gltf_env.blood`
+
+### `pub fn gltf_env_prepare(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32`
+
+Decodes an HDR environment and stages its equirectangular f32 pixels plus
+the packed GLSL IBL sources in `db` for the GPU path. The CPU path remains
+`gltf_load_env` (deterministic reference and fallback). Returns 0 or a C3D
+code (60..62, 72 when `db` must grow).
 
 ### `pub fn gltf_load_env(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32`
 
@@ -1450,6 +1501,20 @@ Writes material shaders of a compressed GLB to `plan` to compile early.
 
 Replays `draw_calls` commands from `out` through the `ProbeGl` imports.
 
+## `examples/web-runtime/lights_abi.blood`
+
+### `pub const DF_LIGHT_TEX: u64`
+
+Base of the RGBA32F light/tile texture data in `df`.
+
+### `pub const LIGHT_ROWS: u64`
+
+Number of 256-texel rows holding light parameters.
+
+### `pub const LIGHT_TEX_W: u32`
+
+Width of the light/tile texture in texels (one texel per light per row).
+
 ## `examples/web-runtime/lights_shadow.blood`
 
 ### `pub const C3D_LIGHT_SHADOWS: u32`
@@ -1471,6 +1536,11 @@ Max spot lights with a shadow atlas slot.
 ### `pub fn main() -> u8`
 
 Entry point required by the package.
+
+### `pub fn sdk_env_prepare(mut si: [u32], mut db: [u8], bytes: [u8]) -> u32`
+
+Decodes an HDR environment and stages equirect pixels and GLSL IBL sources
+for the GPU path; returns 0 or a numeric C3D code (72 to grow `db`).
 
 ### `pub fn sdk_frame(mut sf: [f32], mut si: [u32], mut ev: [u32], mut out: [u32], mut df: [f32], du: [u32], mut db: [u8], time_s: f32) -> u32 needs { ProbeGl, SlicePtr }`
 
@@ -1557,10 +1627,11 @@ with the frame view-projection as inline payload.
 
 ## `examples/web-runtime/pick.blood`
 
-### `pub fn pick_scene(sf: [f32], si: [u32], ray: math.Ray) -> (u32, f32)`
+### `pub fn pick_scene(sf: [f32], mut si: [u32], ray: math.Ray) -> (u32, f32)`
 
 The closest classic mesh hit by `ray` and its ray parameter, or
-`(u32.MAX, INFINITY)` on a miss.
+`(u32.MAX, INFINITY)` on a miss. A single-mesh scene traces its cached
+per-geometry BVH directly instead of rebuilding a Scene/PickIndex.
 
 ## `examples/web-runtime/post.blood`
 
@@ -2215,6 +2286,83 @@ Logarithmic cascade split distance.
 
 Selects a cube-map face index (0..5) from a direction.
 
+## `examples/web-runtime/skin_inst.blood`
+
+### `pub const I_DF_TO_DB_WORD: u64`
+
+`si` word: `(db - df)` in f32 words, written by `load.js` for `OP_GPU 8`.
+
+### `pub const I_SKIN_ACTIVE: u64`
+
+`si` word: 1 when per-instance palettes are active this frame.
+
+### `pub const I_SKIN_COLOR_MATS: u64`
+
+`si` word: staged colour matrices actually written.
+
+### `pub const I_SKIN_DB_BASE: u64`
+
+`si` word: byte offset of the phase palette region in `db`.
+
+### `pub const I_SKIN_DRAW_MATS: u64`
+
+`si` word: matrices one draw pass needs for per-instance skinning.
+
+### `pub const I_SKIN_ERROR: u64`
+
+`si` word: clear error code (`85` = C3D-0085) when the palettes do not fit.
+
+### `pub const I_SKIN_LIGHT_ROWS: u64`
+
+`si` word: light/probe atlas rows at the head of the GL bone texture.
+
+### `pub const I_SKIN_PAL_MATS: u64`
+
+`si` word: total matrices in the phase palette region.
+
+### `pub const I_SKIN_SHADOW_MATS: u64`
+
+`si` word: staged shadow matrices actually written.
+
+### `pub const I_SKIN_SHADOW_ROWS: u64`
+
+`si` word: rows reserved for the shadow staging block.
+
+### `pub const I_SKIN_TEX_BASE: u64`
+
+`si` word: byte offset of the GL combined light+bone texture in `db`.
+
+### `pub const I_SKIN_TOTAL_ROWS: u64`
+
+`si` word: rows of the GL combined light+bone texture.
+
+### `pub const I_WG_MAX_BONES: u64`
+
+`si` word: maximum bone matrices the WebGPU storage buffer accepts.
+
+### `pub const SKIN_TEX_WIDTH: u32`
+
+Texture width in texels (same as the light and probe atlases).
+
+### `pub fn gl_skin_prepare(mut si: [u32], df: [f32], du: [u32], mut db: [u8], plan: Option<StorePlan>, casters: [StoreBatch])`
+
+Builds the GL combined light+shadow+colour texture staging in `db`.
+
+### `pub fn gltf_animate_crowd(sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut db: [u8]) -> bool`
+
+Evaluates every crowd instance's palette at `t + i * duration / n` into
+`db`. Returns false when the phase mode is off; sets C3D-0085 when the
+requested palette set does not fit the memory or backend limits.
+
+### `pub fn skin_inst_base(si: [u32], du: [u32], skin: u64) -> u64`
+
+Per-skin matrix offset inside the per-instance palette region (skin-major,
+`n` phases per skin, compact joint stride).
+
+### `pub fn skin_light_rows(si: [u32]) -> u64`
+
+Rows of the GL light/probe atlas that share the bone texture.
+
 ## `examples/web-runtime/slice_ptr.blood`
 
 ### `pub fn store_bind_ptr(mut si: [u32]) needs { SlicePtr }`
@@ -2229,220 +2377,5 @@ uploads until the next refresh.
 ### `pub const POST_FLAG_SSR: u32`
 
 Post flag: hierarchical SSR.
-
-## `examples/web-runtime/store.blood`
-
-### `pub const I_STORE_HI: u64`
-
-`si` word: high half of the store handle.
-
-### `pub const I_STORE_LO: u64`
-
-`si` word: low half of the store handle.
-
-### `pub const I_STORE_MAGIC: u64`
-
-`si` word: `MAGIC` when the store handle is valid.
-
-### `pub const I_STORE_PTR_STALE: u64`
-
-`si` word: 1 when the cached record pointer must be refreshed.
-
-### `pub const I_STORE_VISIBLE: u64`
-
-`si` word: meshes of the store drawn in the last frame.
-
-### `pub const MAX_STORE_MESHES: u32`
-
-Capacity in meshes; `store_order` reserves 26 bits for the id.
-
-### `pub struct MeshStore`
-
-Large-scene mesh store: open with `store_open`, close with `store_close`.
-
-**Miembros:**
-
-- `geom`: 
-- `mat`: 
-- `shown`: 
-- `slot_of`: 
-- `id_of`: 
-- `records`: 
-- `records_ptr`: Absolute wasm address of `records`, refreshed once per frame.
-- `ptr_stale`: True when the record vector may have moved since the last refresh.
-- `boxes`: 
-- `local`: 
-- `colors`: 
-- `tint`: Per-mesh colour override (4 f32 each); alpha < 0 uses the material.
-- `groups`: 
-- `chunks`: 
-- `chunk_of`: 
-- `tied_chunks`: First order-sensitive opaque chunk.
-- `glass_chunks`: 
-- `stale`: 
-- `tied`: Per-id draw-order lock flag.
-- `moved`: Ids moved this frame (<= `STORE_TIE_MOVES`).
-- `retie`: Force a full order scan.
-- `touched`: A mesh moved since the last frame.
-- `rejected`: Last mesh rejection `C3D-00xx` (0 = none).
-- `held`: Meshes held per geometry.
-- `cast_stale`: GLB instance changed: casters and bounds stale.
-- `casters`: GPU shadow casters per GLB draw.
-- `cast_min`: Bounds of shown GLB instances.
-- `cast_max`: 
-- `shapes_load`: GLB load of cached pick shapes.
-- `glass`: 
-- `glass_prev`: Previous frame's sorted transparent list (for near-sorted reordering).
-- `glass_mark`: Per-slot marks used while rebuilding the transparent list.
-- `glass_steps`: Cached transparent steps and their camera/layout signature.
-- `glass_runs`: 
-- `glass_sig`: 
-- `glass_valid`: 
-- `glass_prev_ver`: 
-- `glass_prev_layout`: 
-- `glass_prev_zx`: 
-- `glass_prev_zy`: 
-- `glass_prev_zz`: 
-- `glass_run_sigs`: 
-- `mask_sig`: Last camera/layout signature of the cached chunk masks.
-- `mask_valid`: Whether `mask_cache` matches `mask_sig`.
-- `mask_cache`: Cached visibility mask of every chunk.
-- `mask_rounds`: Chunk culls run (diagnostics).
-- `state_ver`: Bumped when transforms, visibility, layout or colours change.
-- `area`: Chunk area sum and post-layout value.
-- `layout_ver`: Bumped when slot layout and records are rebuilt.
-- `laid_area`: 
-- `laid_for`: Frames since the last layout.
-- `shapes`: Triangles of picked geometries.
-
-### `pub fn MeshStore.add(mut s: MeshStore, sf: [f32], si: [u32], geometry_id: u32, material_id: u32, m: math.Mat4) -> u32`
-
-Appends a mesh of `geometry_id`/`material_id` at `m`; returns its id or
-`u32.MAX` on full store or unknown id.
-
-### `pub fn MeshStore.len(s: MeshStore) -> u64`
-
-Number of meshes in the store.
-
-### `pub fn MeshStore.remove_range(mut s: MeshStore, start: u64, count: u64) -> u64`
-
-Removes `count` meshes starting at `start`; later ids shift down.
-
-### `pub fn MeshStore.set_color(mut s: MeshStore, id: u32, rgba: [f32; 4]) -> u32`
-
-Sets the per-instance RGBA colour of `id`; returns 1 on success.
-
-### `pub fn MeshStore.set_matrix(mut s: MeshStore, id: u32, m: math.Mat4)`
-
-Places mesh `id` with the affine matrix `m`; unknown ids are ignored.
-
-### `pub fn MeshStore.set_visible(mut s: MeshStore, id: u32, visible: bool)`
-
-Shows or hides mesh `id`; unknown ids are ignored.
-
-### `pub fn MeshStore.truncate(mut s: MeshStore, keep: u64)`
-
-Removes all meshes with id >= `keep`; earlier ids stay stable.
-
-### `pub const STORE_BOX: u64`
-
-f32 words per mesh bounds: centre vec4 + extent vec4 (16-byte aligned).
-
-### `pub const STORE_CHUNK: u64`
-
-Meshes per culling chunk (one visibility bit each).
-
-### `pub const STORE_GEOMS: u32`
-
-Store geometries: the classic ones and the GLB draws.
-
-### `pub const STORE_GLTF_GEOM: u32`
-
-GLB draw `d` uses geometry `STORE_GLTF_GEOM + d` and material
-`MAX_MATERIALS` + the GLB material.
-
-### `pub const STORE_ID_BITS: u32`
-
-Bits reserved for the mesh id in `store_order` and `store_morton`.
-
-### `pub const STORE_ID_MASK: u64`
-
-Mask of the mesh id in a packed sort key.
-
-### `pub const STORE_RECORD: u64`
-
-Bytes of one instance record: model (3 vec4) and colour (or GLB draw index).
-
-### `pub const STORE_REGROUP_FRAMES: u32`
-
-Fewest frames between two regroupings forced by inflated chunk bounds.
-
-### `pub struct StoreChunk`
-
-A run of up to `STORE_CHUNK` slots of one group.
-
-**Miembros:**
-
-- `start`: 
-- `count`: 
-- `min`: 
-- `max`: 
-- `shown`: Shown mask, one bit per slot.
-- `drawn`: Bits present in the GPU instance buffer.
-- `area`: Half surface area of the bounds.
-- `moved`: A mesh moved: bounds stale.
-- `changed`: A record changed since last upload.
-- `dirty`: Slots whose record changed since last upload.
-
-### `pub struct StoreGlass`
-
-One visible transparent mesh of the current frame.
-
-**Miembros:**
-
-- `depth`: 
-- `id`: 
-- `slot`: 
-- `geom`: 
-
-### `pub fn store_close(mut si: [u32], move store: MeshStore)`
-
-Puts the store back behind its handle.
-
-### `pub fn store_exists(si: [u32]) -> bool`
-
-True when `si` holds a store handle.
-
-### `pub fn store_open(mut si: [u32]) -> MeshStore`
-
-Takes the store out of its handle, creating an empty one on first use.
-
-## `examples/web-runtime/store_api.blood`
-
-### `pub fn sdk_store_instances(mut sf: [f32], mut si: [u32], geometry_id: u32, material_id: u32, count: u32) -> u32`
-
-Appends `count` identity instances of one geometry/material; returns the
-first store id, or `u32.MAX` when full or invalid.
-
-### `pub fn sdk_store_len(mut si: [u32]) -> u32`
-
-Number of meshes in the store (0 when the store does not exist).
-
-### `pub fn sdk_store_mesh(mut sf: [f32], mut si: [u32], geometry_id: u32, material_id: u32, m0: f32, m1: f32, m2: f32, m3: f32, m4: f32, m5: f32, m6: f32, m7: f32, m8: f32, m9: f32, m10: f32, m11: f32, m12: f32, m13: f32, m14: f32, m15: f32) -> u32`
-
-Appends a store mesh of `geometry_id`/`material_id` at matrix `m0..m15`
-(column-major, same order as the classic `matrix` property).
-
-### `pub fn sdk_store_remove_range(mut si: [u32], start: u32, count: u32) -> u32`
-
-Removes `count` store meshes starting at `start`; returns 1 ok.
-
-### `pub fn sdk_store_set_color(mut si: [u32], id: u32, r: f32, g: f32, b: f32, a: f32) -> u32`
-
-Sets the per-instance RGBA colour of store mesh `id`; returns 1 ok.
-
-### `pub fn sdk_store_set_matrix(mut sf: [f32], mut si: [u32], id: u32, m0: f32, m1: f32, m2: f32, m3: f32, m4: f32, m5: f32, m6: f32, m7: f32, m8: f32, m9: f32, m10: f32, m11: f32, m12: f32, m13: f32, m14: f32, m15: f32) -> u32`
-
-Places store mesh `id` with the 16 column-major matrix words; returns 1 ok.
 
 Continúa en [web_runtime.part2.md](web_runtime.part2.md).

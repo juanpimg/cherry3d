@@ -1,0 +1,281 @@
+namespace cherry3d.host.web.gl
+
+/// GLSL ES 3.00 sources of the GPU HDR environment pipeline (equirectangular
+/// to cube, GGX/VNDF prefilter mip chain, cosine irradiance and BRDF LUT).
+/// The vertex and fragment sources are packed with a separator; the WebGL2
+/// bridge compiles them only when an HDR environment is loaded and falls back
+/// to the deterministic CPU path when float render targets are unavailable.
+pub const GLSL_WEB_IBL_SRC: str = """
+#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+//__FS__
+#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp sampler2DArray;
+uniform int uMode;
+uniform int uFace;
+uniform int uSize;
+uniform int uSrcSize;
+uniform int uSamples;
+uniform float uRough;
+uniform vec2 uEqSize;
+uniform sampler2D uEq;
+uniform sampler2DArray uCubeA;
+uniform sampler2DArray uCubeB;
+out vec4 oColor;
+const float PI = 3.141592653589793;
+vec3 norm3(vec3 v) {
+    float d2 = dot(v, v);
+    if (!(d2 > 1e-12)) return vec3(0.0, 1.0, 0.0);
+    return v * (1.0 / sqrt(d2));
+}
+vec3 faceDir(int face, float u, float v) {
+    if (face == 0) return norm3(vec3(1.0, -v, -u));
+    if (face == 1) return norm3(vec3(-1.0, -v, u));
+    if (face == 2) return norm3(vec3(u, 1.0, v));
+    if (face == 3) return norm3(vec3(u, -1.0, -v));
+    if (face == 4) return norm3(vec3(u, -v, 1.0));
+    return norm3(vec3(-u, -v, -1.0));
+}
+vec3 cubeSample(sampler2DArray tex, int s, vec3 d) {
+    float ax = abs(d.x), ay = abs(d.y), az = abs(d.z);
+    int face = 0;
+    float uc = 0.0, vc = 0.0, ma = 1.0;
+    if (ax >= ay && ax >= az) {
+        ma = ax;
+        if (d.x >= 0.0) { face = 0; uc = -d.z; vc = -d.y; }
+        else { face = 1; uc = d.z; vc = -d.y; }
+    } else if (ay >= ax && ay >= az) {
+        ma = ay;
+        if (d.y >= 0.0) { face = 2; uc = d.x; vc = d.z; }
+        else { face = 3; uc = d.x; vc = -d.z; }
+    } else {
+        ma = az;
+        if (d.z >= 0.0) { face = 4; uc = d.x; vc = -d.y; }
+        else { face = 5; uc = -d.x; vc = -d.y; }
+    }
+    float inv = ma > 0.0 ? 0.5 / ma : 0.0;
+    float u = clamp(uc * inv + 0.5, 0.0, 1.0);
+    float v = clamp(vc * inv + 0.5, 0.0, 1.0);
+    float sm = float(s - 1);
+    float fx = u * sm, fy = v * sm;
+    int x0 = int(fx), y0 = int(fy);
+    int x1 = min(x0 + 1, s - 1), y1 = min(y0 + 1, s - 1);
+    float tx = fx - float(x0), ty = fy - float(y0);
+    vec3 c00 = texelFetch(tex, ivec3(x0, y0, face), 0).rgb;
+    vec3 c10 = texelFetch(tex, ivec3(x1, y0, face), 0).rgb;
+    vec3 c01 = texelFetch(tex, ivec3(x0, y1, face), 0).rgb;
+    vec3 c11 = texelFetch(tex, ivec3(x1, y1, face), 0).rgb;
+    vec3 a = mix(c00, c10, tx), b = mix(c01, c11, tx);
+    return mix(a, b, ty);
+}
+float radicalInv(int k) {
+    float outv = 0.0, weight = 0.5;
+    uint bits = uint(k);
+    while (bits > 0u) {
+        if ((bits & 1u) != 0u) outv += weight;
+        bits >>= 1u;
+        weight *= 0.5;
+    }
+    return outv;
+}
+vec3 basisT(vec3 n, vec3 up) {
+    return norm3(cross(up, n));
+}
+vec3 ggxH(vec3 t, vec3 b, vec3 n, float a2, float u, float v) {
+    float phi = 2.0 * PI * u;
+    float denom = 1.0 + (a2 - 1.0) * v;
+    float cosT = sqrt(clamp((1.0 - v) / denom, 0.0, 1.0));
+    float sinT = sqrt(clamp(1.0 - cosT * cosT, 0.0, 1.0));
+    float cp = cos(phi), sp = sin(phi);
+    return norm3(t * sinT * cp + b * sinT * sp + n * cosT);
+}
+vec3 bilinearEq(int x0, int y0, int x1, int y1, float fx, float fy) {
+    vec3 c00 = texelFetch(uEq, ivec2(x0, y0), 0).rgb;
+    vec3 c10 = texelFetch(uEq, ivec2(x1, y0), 0).rgb;
+    vec3 c01 = texelFetch(uEq, ivec2(x0, y1), 0).rgb;
+    vec3 c11 = texelFetch(uEq, ivec2(x1, y1), 0).rgb;
+    vec3 a = mix(c00, c10, fx), b = mix(c01, c11, fx);
+    return mix(a, b, fy);
+}
+void main() {
+    ivec2 fp = ivec2(gl_FragCoord.xy);
+#if MODE == 5
+    {
+        int ix = fp.x, iy = fp.y;
+        float rough = (float(iy) + 0.5) / float(uSize);
+        float alpha = rough * rough;
+        float a2 = alpha * alpha;
+        float ndv = (float(ix) + 0.5) / float(uSize);
+        vec3 v = vec3(sqrt(clamp(1.0 - ndv * ndv, 0.0, 1.0)), 0.0, ndv);
+        vec2 acc = vec2(0.0);
+        for (int k = 0; k < uSamples; k++) {
+            float hu = (float(k) + 0.5) / float(uSamples);
+            float hv = radicalInv(k);
+            vec3 h = ggxH(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0),
+                a2, hu, hv);
+            float voh = clamp(dot(v, h), 0.0, 1.0);
+            vec3 l = 2.0 * voh * h - v;
+            float ndl = l.z > 0.0 ? l.z : 0.0;
+            float ndh = h.z > 1e-4 ? h.z : 0.0;
+            if (ndl > 0.0 && ndh > 0.0) {
+                float l2 = ndl * ndl, v2 = ndv * ndv;
+                float denom = ndl * sqrt(v2 * (1.0 - a2) + a2)
+                            + ndv * sqrt(l2 * (1.0 - a2) + a2);
+                float vis = 0.5 / denom;
+                float f5 = 1.0 - voh;
+                float f5_2 = f5 * f5;
+                float f5_5 = f5_2 * f5_2 * f5;
+                float contrib = 4.0 * vis * ndl * voh / ndh;
+                acc.x += (1.0 - f5_5) * contrib;
+                acc.y += f5_5 * contrib;
+            }
+        }
+        oColor = vec4(acc / float(uSamples), 0.0, 1.0);
+        return;
+    }
+#else
+    int size = uSize;
+    int face = uFace;
+    int x = fp.x;
+    int y = fp.y;
+    float u = (float(x) + 0.5) / float(size) * 2.0 - 1.0;
+    float v = (float(y) + 0.5) / float(size) * 2.0 - 1.0;
+#if MODE == 0
+    {
+        vec3 d = faceDir(face, u, v);
+        float phi = atan(d.z, d.x);
+        float ny = clamp(d.y, -1.0, 1.0);
+        float theta = acos(ny);
+        float eu = clamp(phi / (2.0 * PI) + 0.5, 0.0, 1.0);
+        float ev = clamp(theta / PI, 0.0, 1.0);
+        float tx = eu * uEqSize.x - 0.5;
+        float ty = ev * uEqSize.y - 0.5;
+        float x0f = floor(tx), y0f = floor(ty);
+        float fx = tx - x0f, fy = ty - y0f;
+        int w = int(uEqSize.x), h = int(uEqSize.y);
+        int x0 = int(x0f);
+        x0 = ((x0 % w) + w) % w;
+        int x1 = (x0 + 1) % w;
+        int y0 = int(y0f);
+        y0 = y0 < 0 ? 0 : (y0 >= h ? h - 1 : y0);
+        int y1 = int(y0f) + 1;
+        y1 = y1 < 0 ? 0 : (y1 >= h ? h - 1 : y1);
+        oColor = vec4(bilinearEq(x0, y0, x1, y1, fx, fy), 1.0);
+        return;
+    }
+#elif MODE == 1
+    {
+    vec3 n = faceDir(face, u, v);
+        int ratio = (uSrcSize > 0 && uSrcSize % size == 0) ? uSrcSize / size : 1;
+        vec3 acc = vec3(0.0);
+        for (int sy = 0; sy < ratio; sy++) {
+            float fy = (float(y) + (float(sy) + 0.5) / float(ratio))
+                / float(size) * 2.0 - 1.0;
+            for (int sx = 0; sx < ratio; sx++) {
+                float fx = (float(x) + (float(sx) + 0.5) / float(ratio))
+                    / float(size) * 2.0 - 1.0;
+                acc += cubeSample(uCubeA, uSrcSize, faceDir(face, fx, fy));
+            }
+        }
+        oColor = vec4(acc / float(ratio * ratio), 1.0);
+        return;
+    }
+#elif MODE == 2
+    {
+    vec3 n = faceDir(face, u, v);
+        float alpha = uRough * uRough;
+        float alpha2 = alpha * alpha;
+        vec3 up = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+        vec3 t = basisT(n, up);
+        vec3 b = cross(n, t);
+        vec3 acc = vec3(0.0);
+        float wsum = 0.0;
+        for (int k = 0; k < uSamples; k++) {
+            float hu = float(k) / float(uSamples);
+            float hv = radicalInv(k);
+            float invq = 1.0 / (1.0 - hu + alpha2 * hu);
+            float ndl = (1.0 - hu - alpha2 * hu) * invq;
+            if (ndl > 0.0) {
+                float phi = 2.0 * PI * hv;
+                float sinT = 2.0 * alpha * sqrt(hu * (1.0 - hu)) * invq;
+                float cp = cos(phi), sp = sin(phi);
+                vec3 l = norm3(n * ndl + (t * cp + b * sp) * sinT);
+                vec3 c = cubeSample(uCubeA, uSrcSize, l);
+                acc += c * ndl;
+                wsum += ndl;
+            }
+        }
+        oColor = vec4(wsum > 0.0 ? acc / wsum : vec3(0.0), 1.0);
+        return;
+    }
+#elif MODE == 3
+    {
+    vec3 n = faceDir(face, u, v);
+        float alpha = uRough * uRough;
+        float alpha2 = alpha * alpha;
+        int srcSize = uSrcSize;
+        float texel = 2.0 / float(srcSize);
+        vec3 acc = vec3(0.0);
+        float wsum = 0.0;
+        for (int sf = 0; sf < 3; sf++) {
+            for (int sy = 0; sy < srcSize; sy++) {
+                float uy = (float(sy) + 0.5) * texel - 1.0;
+                for (int sx = 0; sx < srcSize; sx++) {
+                    float ux = (float(sx) + 0.5) * texel - 1.0;
+                    vec3 dir = sf == 0 ? vec3(1.0, ux, uy)
+                        : (sf == 1 ? vec3(ux, 1.0, uy) : vec3(ux, uy, 1.0));
+                    float d2 = 1.0 + ux * ux + uy * uy;
+                    float invd = 1.0 / sqrt(d2);
+                    float raw = dot(n, dir);
+                    bool neg = raw < 0.0;
+                    float ndl = abs(raw) * invd;
+                    vec3 td = neg ? -dir : dir;
+                    float denom = 1.0 + alpha2 + (alpha2 - 1.0) * ndl;
+                    float w = ndl * invd * invd * invd / (denom * denom);
+                    vec3 c = cubeSample(uCubeA, srcSize, norm3(td));
+                    acc += c * w;
+                    wsum += w;
+                }
+            }
+        }
+        oColor = vec4(wsum > 0.0 ? acc / wsum : vec3(0.0), 1.0);
+        return;
+    }
+#else
+    // MODE == 4: exact cosine-weighted irradiance from the 64 cube.
+    {
+        vec3 n = faceDir(face, u, v);
+        float invPi = 1.0 / PI;
+        int s = uSrcSize;
+        float du = 2.0 / float(s);
+        float domega = du * du;
+        vec3 acc = vec3(0.0);
+        int total = 6 * s * s;
+        for (int i = 0; i < total; i++) {
+            int face2 = i / (s * s);
+            int rem = i - face2 * s * s;
+            int y2 = rem / s;
+            int x2 = rem - y2 * s;
+            float u2 = (float(x2) + 0.5) / float(s) * 2.0 - 1.0;
+            float v2 = (float(y2) + 0.5) / float(s) * 2.0 - 1.0;
+            float q = 1.0 + u2 * u2 + v2 * v2;
+            float ws = domega / (q * sqrt(q));
+            vec3 d = faceDir(face2, u2, v2);
+            float c = dot(n, d);
+            if (c > 0.0) {
+                vec3 texel = texelFetch(uCubeB, ivec3(x2, y2, face2), 0).rgb;
+                acc += texel * (c * ws * invPi);
+            }
+        }
+        oColor = vec4(acc, 1.0);
+        return;
+    }
+#endif
+#endif
+}
+"""

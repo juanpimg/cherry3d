@@ -10,8 +10,8 @@ const required = [
   'package.json', 'README.md', 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md',
   'index.js', 'index.d.ts', 'api.js', 'api.d.ts',
   'webgpu.js', 'dist/cherry3d-web.wasm', 'dist/cherry3d-draco.wasm',
-  'dist/cherry3d-ktx2.wasm', 'dist/load.js', 'dist/workers.js',
-  'wgsl/mesh.wgsl', 'wgsl/pbr.wgsl', 'wgsl/post.wgsl', 'wgsl/prims.wgsl',
+  'dist/cherry3d-ktx2.wasm', 'dist/load.js', 'dist/workers.js', 'dist/ibl.js',
+  'wgsl/mesh.wgsl', 'wgsl/ibl.wgsl', 'wgsl/pbr.wgsl', 'wgsl/post.wgsl', 'wgsl/prims.wgsl',
   'assets/animated-cube.glb', 'assets/dejavu_sdf.bin', 'assets/sprite.bin',
   ...['cube', 'gltf', 'lights', 'crowd', 'post', 'picking'].map(n => `examples/api-${n}.html`),
 ];

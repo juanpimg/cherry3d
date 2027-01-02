@@ -61,12 +61,21 @@ struct V { @builtin(position) p: vec4f, @location(0) uv: vec2f };
 }
 @fragment fn fs(v: V) -> @location(0) vec4f { return textureSample(t, s, v.uv); }`;
 
-// One device and every object created on it, filled on demand by the command
-// stream. `owned` holds what `dispose` must destroy. `null` without WebGPU.
-async function openDevice(sources) {
+// Shared GPU device pool: one GPUDevice and one set of WGSL modules/layouts per
+// page, reference-counted across mounts. Per-mount resources stay in `owned`
+// and are destroyed on dispose; the device is destroyed once the last mount
+// releases it (deferred one task so an immediate remount reuses it).
+let SHARED = null, SHARED_P = null;
+
+async function createShared(sourcesP) {
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   const device = await adapter?.requestDevice().catch(() => null);
   if (!device) return null;
+  const sources = await sourcesP;
+  if (!Array.isArray(sources)) {
+    device.destroy();
+    throw sources instanceof Error ? sources : new Error('shaders unavailable');
+  }
   device.addEventListener('uncapturederror', e => console.error('cherry3d webgpu:', e.error.message));
   const V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
   const layoutOf = entries => device.createBindGroupLayout({ entries: entries.map(([visibility, kind], binding) =>
@@ -133,21 +142,93 @@ async function openDevice(sources) {
     [F, { sampler: {} }], [F, { sampler: { type: 'non-filtering' } }],
   ]);
   const pipelineLayout = (...bindGroupLayouts) => device.createPipelineLayout({ bindGroupLayouts });
+  const layouts = { mesh: pipelineLayout(meshLayout),
+    meshFlat: pipelineLayout(meshFlatLayout),
+    meshFlatIndirect: pipelineLayout(meshFlatIndirectLayout),
+    shadow: pipelineLayout(shadowLayout),
+    litShadow: pipelineLayout(litShadowLayout),
+    pbr: pipelineLayout(pbrLayout, materialLayout),
+    pbrGi: pipelineLayout(pbrGiLayout, materialLayout), prims: pipelineLayout(primLayout),
+    post: pipelineLayout(postLayout), depthResolve: pipelineLayout(depthResolveLayout),
+    cull: pipelineLayout(cullLayout), hiz0: pipelineLayout(hizLayout0),
+    hizN: pipelineLayout(hizLayoutN), particles: pipelineLayout(particleLayout),
+    ssr: pipelineLayout(ssrLayout) };
+  const shaders = sources.map(code => device.createShaderModule({ code }));
+  const preparePipeline = device.createComputePipeline({
+    layout: layouts.cull,
+    compute: { module: shaders[SHADER_CULL], entryPoint: 'prepare' },
+  });
+  const cullPipeline = device.createComputePipeline({
+    layout: layouts.cull,
+    compute: { module: shaders[SHADER_CULL], entryPoint: 'main' },
+  });
+  const hizPipelines = [
+    device.createComputePipeline({ layout: layouts.hiz0,
+      compute: { module: shaders[SHADER_HIZ], entryPoint: 'main0' } }),
+    device.createComputePipeline({ layout: layouts.hizN,
+      compute: { module: shaders[SHADER_HIZ], entryPoint: 'mainN' } }),
+  ];
+  const shared = {
+    adapter, device, meshLayout, meshFlatLayout, meshFlatIndirectLayout,
+    shadowLayout, litShadowLayout, pbrLayout, pbrGiLayout,
+    materialLayout, primLayout, postLayout, depthResolveLayout, cullLayout, hizLayout0,
+    hizLayoutN, particleLayout, ssrLayout, layouts, shaders, preparePipeline, cullPipeline,
+    hizPipelines, sources, refs: 0, handlers: new Set(), lost: false, idleTimer: 0,
+  };
+  device.lost.then(info => {
+    shared.lost = true;
+    if (SHARED === shared) SHARED = null;
+    if (shared.idleTimer) { clearTimeout(shared.idleTimer); shared.idleTimer = 0; }
+    const handlers = [...shared.handlers];
+    shared.handlers.clear();
+    for (const fn of handlers) { try { fn(info); } catch (_) {} }
+  });
+  return shared;
+}
+
+async function acquireShared(sources) {
+  if (SHARED && !SHARED.lost) {
+    if (SHARED.idleTimer) { clearTimeout(SHARED.idleTimer); SHARED.idleTimer = 0; }
+    return SHARED;
+  }
+  if (!SHARED_P) {
+    SHARED_P = createShared(sources).then(shared => {
+      SHARED_P = null;
+      if (shared) SHARED = shared;
+      return shared;
+    }, e => { SHARED_P = null; throw e; });
+  }
+  return SHARED_P;
+}
+
+function releaseShared(shared) {
+  if (!shared) return;
+  shared.refs--;
+  if (shared.refs <= 0 && !shared.lost && !shared.idleTimer) {
+    shared.idleTimer = setTimeout(() => {
+      shared.idleTimer = 0;
+      if (shared.refs <= 0 && !shared.lost) {
+        if (SHARED === shared) SHARED = null;
+        try { shared.device.destroy(); } catch (_) {}
+      }
+    }, 0);
+  }
+}
+
+// Per-mount resources on a shared device; `owned` holds what dispose destroys.
+function makeGpu(shared) {
+  const { adapter, device, meshLayout, meshFlatLayout, meshFlatIndirectLayout,
+    shadowLayout, litShadowLayout, pbrLayout, pbrGiLayout,
+    materialLayout, primLayout, postLayout, depthResolveLayout, cullLayout, hizLayout0,
+    hizLayoutN, particleLayout, ssrLayout, layouts, shaders } = shared;
+  shared.refs++;
   const gpu = {
     adapter, device, meshLayout, meshFlatLayout, meshFlatIndirectLayout,
     shadowLayout, litShadowLayout, pbrLayout, pbrGiLayout, materialLayout, primLayout,
-    postLayout, depthResolveLayout, cullLayout, hizLayout0, hizLayoutN, particleLayout, ssrLayout,
-    layouts: { mesh: pipelineLayout(meshLayout),
-      meshFlat: pipelineLayout(meshFlatLayout),
-      meshFlatIndirect: pipelineLayout(meshFlatIndirectLayout),
-      shadow: pipelineLayout(shadowLayout),
-      litShadow: pipelineLayout(litShadowLayout),
-      pbr: pipelineLayout(pbrLayout, materialLayout),
-      pbrGi: pipelineLayout(pbrGiLayout, materialLayout), prims: pipelineLayout(primLayout),
-      post: pipelineLayout(postLayout), depthResolve: pipelineLayout(depthResolveLayout),
-      cull: pipelineLayout(cullLayout), hiz0: pipelineLayout(hizLayout0),
-      hizN: pipelineLayout(hizLayoutN), particles: pipelineLayout(particleLayout),
-      ssr: pipelineLayout(ssrLayout) },
+    postLayout, depthResolveLayout, cullLayout, hizLayout0, hizLayoutN, particleLayout,
+    ssrLayout, layouts, shaders,
+    preparePipeline: shared.preparePipeline, cullPipeline: shared.cullPipeline,
+    hizPipelines: shared.hizPipelines,
     owned: new Set(), buffers: [], pipelines: new Map(), textures: new Map(),
     samplers: new Map(), materialGroups: [], records: null, depth: null, bundle: null,
     cube: null, lut: null, shadow: null, materials: null, mipmaps: null,
@@ -157,22 +238,7 @@ async function openDevice(sources) {
     partBuf: [null, null], partIndex: 0, partPipelines: new Map(), effects: {}, effectModules: {},
     groups: {},
   };
-  gpu.shaders = sources.map(code => device.createShaderModule({ code }));
   const own = object => (gpu.owned.add(object), object);
-  gpu.preparePipeline = device.createComputePipeline({
-    layout: gpu.layouts.cull,
-    compute: { module: gpu.shaders[SHADER_CULL], entryPoint: 'prepare' },
-  });
-  gpu.cullPipeline = device.createComputePipeline({
-    layout: gpu.layouts.cull,
-    compute: { module: gpu.shaders[SHADER_CULL], entryPoint: 'main' },
-  });
-  gpu.hizPipelines = [
-    device.createComputePipeline({ layout: gpu.layouts.hiz0,
-      compute: { module: gpu.shaders[SHADER_HIZ], entryPoint: 'main0' } }),
-    device.createComputePipeline({ layout: gpu.layouts.hizN,
-      compute: { module: gpu.shaders[SHADER_HIZ], entryPoint: 'mainN' } }),
-  ];
   gpu.buffer = (size, usage) => own(device.createBuffer({ size, usage }));
   gpu.texture = descriptor => own(device.createTexture(descriptor));
   gpu.release = object => { if (object) { gpu.owned.delete(object); object.destroy(); } };
@@ -269,7 +335,7 @@ async function openDevice(sources) {
   gpu.loadEffect = name => gpu.effects[name] ||= fetch(new URL(`./wgsl/${name}.wgsl`, import.meta.url))
     .then(r => { if (!r.ok) throw new Error(`${name}.wgsl answered ${r.status}`); return r.text(); })
     .then(code => {
-      if (name === 'gi') code = sources[SHADER_PBR].replace(
+      if (name === 'gi') code = shared.sources[SHADER_PBR].replace(
         'fn c3d_probe_irradiance(_wp: vec3f, _n: vec3f) -> vec3f { return vec3f(-1.0); }', code);
       return gpu.effectModules[name] = device.createShaderModule({ code });
     });
@@ -278,24 +344,50 @@ async function openDevice(sources) {
 
 // `webgl` is index.js `mount`, which takes over a `core` already running.
 export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
-  const sources = navigator.gpu && await loadShaders().catch(e => e);
-  let gpu = Array.isArray(sources) && await openDevice(sources);
-  if (!gpu) {
-    console.warn(`cherry3d webgpu: unavailable${sources instanceof Error ? ` (${sources.message})` : ''}; using WebGL2`);
+  if (!navigator.gpu) {
+    console.warn('cherry3d webgpu: unavailable; using WebGL2');
     return null;
   }
+  let shared = SHARED && !SHARED.lost ? SHARED : null;
+  const sources = shared ? shared.sources : loadShaders().catch(e => e);
   const format = navigator.gpu.getPreferredCanvasFormat();
+  // Start wasm and load.js downloads before waiting for requestDevice.
+  const url = new URL(wasmUrl, location.href);
+  const wasmP = fetch(url);
+  const moduleP = wasmP.then(async response => WebAssembly.compileStreaming
+    ? WebAssembly.compileStreaming(response.clone())
+      .catch(async () => WebAssembly.compile(await response.arrayBuffer()))
+    : WebAssembly.compile(await response.arrayBuffer()));
+  const loadP = (envUrl || gltfUrl) ? import(new URL('load.js', url).href) : 0;
+  const preP = loadP ? loadP.then(m => m.preload(url, envUrl, gltfUrl)).catch(() => null) : 0;
+  try { shared = await acquireShared(sources); }
+  catch (e) {
+    console.warn(`cherry3d webgpu: unavailable (${e && e.message}); using WebGL2`);
+    return null;
+  }
+  if (!shared) {
+    console.warn('cherry3d webgpu: unavailable; using WebGL2');
+    return null;
+  }
+  let gpu = makeGpu(shared);
   // Bound on the first frame WebGPU draws: until then the canvas is free for WebGL2.
   let context = null;
   const configure = () => context?.configure({ device: gpu.device, format, alphaMode: 'opaque',
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 
   // `sdk_codec` is the only import this backend needs; load.js installs it.
-  const core = { h: [], f: 0 };
+  const core = { h: [], f: 0, device: gpu.device };
+  core.setEnv = (cube, lut) => {
+    gpu.release(gpu.cube); gpu.release(gpu.lut);
+    gpu.cube = cube; gpu.lut = lut;
+    gpu.owned.add(cube); gpu.owned.add(lut);
+    core.envGpu = { cube, lut };
+    gpu.groups = {};
+  };
   const env = new Proxy({}, { get: (_, name) => name === 'sdk_codec' ? (...a) => core.c(...a) : () => {} });
-  const url = new URL(wasmUrl, location.href);
-  const module = await (await fetch(url)).arrayBuffer();
-  const wasm = (await WebAssembly.instantiate(module, { env })).instance.exports;
+  const module = await moduleP;
+  const instance = await WebAssembly.instantiate(module, { env });
+  const wasm = instance.exports || instance.instance.exports;
   wasm.__wasm_call_ctors?.();
   // `[pointer, length]` of each slice, the argument list of the frame call.
   core.x = wasm;
@@ -797,12 +889,18 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
         growRecords(b * RECORD_BYTES);
         if (b) device.queue.writeBuffer(gpu.records, 0, memory, 4 * (base + a), b * RECORD_BYTES);
       } else if (op === WG_ENV_CUBE) {
-        gpu.release(gpu.cube);
-        gpu.cube = floatTexture(a, b, c, 6);
+        const e = core.envGpu && core.envGpu.cube;
+        if (e) {
+          core.envGpu.cube = null;
+          if (gpu.cube !== e) { gpu.release(gpu.cube); gpu.cube = e; gpu.owned.add(e); }
+        } else { gpu.release(gpu.cube); gpu.cube = floatTexture(a, b, c, 6); }
         gpu.groups = {};
       } else if (op === WG_ENV_LUT) {
-        gpu.release(gpu.lut);
-        gpu.lut = floatTexture(a, b, 1, 1);
+        const e = core.envGpu && core.envGpu.lut;
+        if (e) {
+          core.envGpu.lut = null;
+          if (gpu.lut !== e) { gpu.release(gpu.lut); gpu.lut = e; gpu.owned.add(e); }
+        } else { gpu.release(gpu.lut); gpu.lut = floatTexture(a, b, 1, 1); }
         gpu.groups = {};
       } else if (op === WG_MATERIALS) {
         gpu.release(gpu.materials);
@@ -1224,26 +1322,37 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     return run();
   };
 
-  // A lost device takes every object with it: open a new one and let Blood
-  // re-send geometry and textures through the context-restored event.
-  const watch = () => gpu.device.lost.then(async info => {
+  // A lost shared device takes every mount with it: recover one new device
+  // and let each mount re-send geometry and textures through the restored event.
+  let currentShared = shared;
+  let unsubscribe = () => {};
+  const subscribe = (sh, fn) => { sh.handlers.add(fn); return () => sh.handlers.delete(fn); };
+  const onLost = async info => {
     if (disposed) return;
+    const old = currentShared;
     lost = true;
     event(6, 0, 0, 0, 0);
-    let next = null;
-    for (let attempt = 0; attempt < 3 && !next && !disposed; attempt++) {
-      next = await openDevice(sources);
-      if (!next) await new Promise(r => setTimeout(r, 500));
+    let nextShared = null;
+    for (let attempt = 0; attempt < 3 && !nextShared && !disposed; attempt++) {
+      try { nextShared = await acquireShared(old.sources); } catch (_) {}
+      if (!nextShared) await new Promise(r => setTimeout(r, 500));
     }
-    if (disposed) return next?.device.destroy();
-    if (!next) return console.error('cherry3d webgpu: device lost and not recovered:', info.message);
-    gpu = next;
+    if (disposed) return;
+    if (!nextShared) return console.error('cherry3d webgpu: device lost and not recovered:', info.message);
+    releaseShared(old);
+    currentShared = nextShared;
+    for (const object of gpu.owned) { try { object.destroy(); } catch (_) {} }
+    gpu.owned.clear();
+    core.envGpu = null;
+    gpu = makeGpu(nextShared);
+    core.device = gpu.device;
+    unsubscribe = subscribe(nextShared, onLost);
     configure();
-    watch();
     event(7, cssW(), cssH(), toBits(canvas.width), toBits(canvas.height));
+    if (core.rebuildEnv) { try { await core.rebuildEnv(); } catch (_) {} }
     lost = false;
-  });
-  watch();
+  };
+  unsubscribe = subscribe(currentShared, onLost);
 
   views();
   wasm.cherry3d_sdk_init(...core.a, cssW(), cssH());
@@ -1251,7 +1360,7 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
   if (u32[(state.si >>> 2) + 8230] & 256) gpu.loadEffect('ssr').catch(e => console.warn('cherry3d webgpu:', e));
   if (u32[(state.si >>> 2) + 11050]) gpu.loadEffect('gi').catch(e => console.warn('cherry3d webgpu:', e));
 
-  if (envUrl || gltfUrl) await (await import(new URL('load.js', url).href)).load(core, url, envUrl, gltfUrl);
+  if (envUrl || gltfUrl) await (await loadP).load(core, url, envUrl, gltfUrl, await preP);
   const why = request(1);
   views();
   resize();
@@ -1277,9 +1386,10 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     resizeObserver?.disconnect();
     cancelAnimationFrame(raf);
     for (const [type, fn] of listeners) canvas.removeEventListener(type, fn);
-    for (const object of gpu.owned) object.destroy();
+    unsubscribe();
+    for (const object of gpu.owned) { try { object.destroy(); } catch (_) {} }
     gpu.owned.clear();
-    gpu.device.destroy();
+    releaseShared(currentShared);
   };
   // Hands the running state to WebGL2. A canvas WebGPU already drew cannot get
   // a GL context, so it is replaced by a clone; the reasons are never silent.

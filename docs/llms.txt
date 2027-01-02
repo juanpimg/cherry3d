@@ -79,7 +79,7 @@ Gráficos 3D en **Blood 0.0.30** (paridad con three.js), wasm y nativo, sin GC n
 | `web_shadow` | app | wasm32 | `web_shadow.main` | cherry3d.host.web.gl, cherry3d.render, cherry3d.render.cpu, cherry3d.geometry, cherry3d.core, math | [llms-full/web_shadow.md](llms-full/web_shadow.md) | [AGENTS.md](../examples/web-shadow/AGENTS.md) |
 | `web_wgpu` | app | wasm32 | `web_wgpu.main` | cherry3d.host.web.wgpu, cherry3d.render.gpu | [llms-full/web_wgpu.md](llms-full/web_wgpu.md) | [AGENTS.md](../examples/web-wgpu/AGENTS.md) |
 
-Total: 4286 items `pub` en 64 paquetes; API en `docs/llms-full/<paquete>.md`, capas en [`docs/packages.md`](packages.md).
+Total: 4329 items `pub` en 64 paquetes; API en `docs/llms-full/<paquete>.md`, capas en [`docs/packages.md`](packages.md).
 
 ## Comandos
 
@@ -123,7 +123,7 @@ Códigos `C3D-XXXX` estables (causa completa en [`docs/errors.md`](errors.md); p
 | Code | Símbolo | Causa |
 |---|---|---|
 | C3D-0001 | `CoreError.InvalidHandle` | Un `Handle` nombra un slot libre o una generación vieja |
-| C3D-0002 | `CoreError.NameNotFound` | Un `StrId` no pertenece a este interner (`index` fuera… |
+| C3D-0002 | `CoreError.NameNotFound` | `StrId` de otro interner o `index` fuera de rango |
 | C3D-0003 | `CoreError.CapacityExceeded` | Un store no puede crecer a `requested` entradas |
 | C3D-0004 | `CoreError.OutOfMemory` | Falló la reserva de `requested` bytes |
 | C3D-0005 | `SceneError.NodeNotFound` | El `NodeId` no resuelve (slot libre o generación vieja) |
@@ -131,12 +131,12 @@ Códigos `C3D-XXXX` estables (causa completa en [`docs/errors.md`](errors.md); p
 | C3D-0007 | `SceneError.WouldCycle` | El reparent/attach crearía un ciclo |
 | C3D-0008 | `SceneError.DegenerateTransform` | `attach` no puede descomponer una matriz con escala 0… |
 | C3D-0009 | `SceneError.RootImmutable` | La raíz no se puede detach/reparent/attach/destroy |
-| C3D-0024 | `GeometryError.LayoutMismatch` | Un vértice empujado no tiene el stride del layout, o… |
-| C3D-0025 | `GeometryError.InvalidIndex` | Un índice nombra un vértice que no existe, o un… |
+| C3D-0024 | `GeometryError.LayoutMismatch` | Vértice empujado sin stride del layout |
+| C3D-0025 | `GeometryError.InvalidIndex` | Índice inexistente o `DrawGroup` fuera del buffer |
 | C3D-0026 | `GeometryError.AttributeOverflow` | Un layout intenta llevar más de `MAX_ATTRIBUTES`… |
 | C3D-0027 | `GeometryError.TopologyMismatch` | Dos geometrías no coinciden en topología donde la… |
 | C3D-0028 | `GeometryError.NotIndexed` | Una operación que necesita índices recibió geometría… |
-| C3D-0010 | `RenderError.UnknownFrame` | El id del token no es un frame vivo de este scope… |
+| C3D-0010 | `RenderError.UnknownFrame` | Token que no es un frame vivo de `Renderer` |
 | C3D-0011 | `RenderError.FramePoisoned` | El frame falló mientras estaba prestado |
 | C3D-0012 | `RenderError.PassOpen` | Ya hay un pass abierto: solo puede haber uno a la vez |
 | C3D-0013 | `RenderError.NoPass` | No hay pass abierto que cerrar |
@@ -144,14 +144,14 @@ Códigos `C3D-XXXX` estables (causa completa en [`docs/errors.md`](errors.md); p
 | C3D-0015 | `RenderError.UnsupportedTarget` | El id del target no es el que implementa este backend |
 | C3D-0016 | `RenderError.InvalidViewport` | El viewport está vacío o no cabe en el target |
 | C3D-0017 | `RenderError.TargetMismatch` | El pass nombra otro target que el frame |
-| C3D-0018 | `RenderError.InvalidClear` | Un valor de clear está fuera de rango (`depth` fuera… |
+| C3D-0018 | `RenderError.InvalidClear` | Valor de clear fuera de rango o no finito |
 | C3D-0019 | `RenderError.NothingToLoad` | El primer pass del frame pidió cargar contenido que no… |
 | C3D-0020 | `RenderError.InvalidReadRect` | El rect de lectura está vacío, desborda `u32` o se… |
 | C3D-0021 | `RenderError.DestinationTooSmall` | El slice destino es menor que `rect |
 | C3D-0022 | `RenderError.NotWaited` | `read_pixels` se llamó antes de `wait` |
 | C3D-0023 | `RenderError.TargetDiscarded` | El último pass usó `StoreOp |
 | C3D-0029 | `CpuDrawError.IndexOutOfRange` | Un índice del run nombra un vértice que no existe en… |
-| C3D-0030 | `CpuDrawError.RunOutOfRange` | El run `[index_start, index_start + index_count)` se… |
+| C3D-0030 | `CpuDrawError.RunOutOfRange` | Run de índices fuera del buffer |
 | C3D-0031 | `CpuDrawError.ShortVertexStream` | El stream interleaved es más corto que `vertex_count *… |
 | C3D-0033 | `GpuRenderError.BufferTooLarge` | Un buffer supera el límite del dispositivo |
 | C3D-0034 | `GpuRenderError.TextureTooLarge` | Una textura supera el lado máximo del dispositivo |
@@ -179,7 +179,7 @@ Códigos `C3D-XXXX` estables (causa completa en [`docs/errors.md`](errors.md); p
 | C3D-0056 | `FormatError.BadHeader` | La cabecera o los bytes mágicos no coinciden con… |
 | C3D-0057 | `FormatError.Truncated` | El archivo terminó antes de completar los datos… |
 | C3D-0058 | `FormatError.InvalidData` | Un índice o token numérico es inválido o está fuera de… |
-| C3D-0059 | `FormatError.UnsupportedVariant` | El formato usa una variante o propiedad aún no… |
+| C3D-0059 | `FormatError.UnsupportedVariant` | Variante o propiedad del formato aún no soportada |
 | C3D-0060 | `TextureError.BadHeader` | Cabecera RGBE HDR o PPM P6 inválida |
 | C3D-0061 | `TextureError.Truncated` | Imagen truncada antes de completar los píxeles |
 | C3D-0062 | `TextureError.UnsupportedFormat` | Bits o compresión TGA/PPM no soportada |
@@ -206,6 +206,7 @@ Códigos `C3D-XXXX` estables (causa completa en [`docs/errors.md`](errors.md); p
 | C3D-0083 | `WebMesh.Full` | Escena web llena |
 | C3D-0084 | `WebMesh.BadRef` | Malla sin geometría o material |
 | C3D-0085 | `WebLight.Shadow` | Huecos de sombra llenos |
+| C3D-0086 | `web_runtime.C3D_SKIN_PALETTES` | Paletas de skin sin sitio |
 
 ## Dónde leer
 

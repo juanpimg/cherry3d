@@ -504,21 +504,52 @@ pub fn gltf_plan(mut si: [u32], mut df: [f32], mut du: [u32], mut db: [u8],
     let src_len = si[I_GLTF_FS_LEN].to_u64()
     let cursor0 = 1024u64
     let cursor = cursor0
+    let has_trans = false
+    let ti = 0u64
+    while ti < mat_count {
+        if std.f32.from_bits(du[DU_MAT_PHYS_BASE + ti * DU_MAT_PHYS_STRIDE + 2u64]) > 0.0f32 {
+            has_trans = true
+        }
+        ti += 1u64
+    }
     let vi = 0u64
     while vi < mat_count {
-        let flags = material_variant_flags(df, du, vi)
-        if cursor + src_len + 512u64 > plan.len() { return CODE_NEED_DB }
-        let (voff, vlen) = plan_variant_shader(db, mut plan, cursor, src_off, src_len, flags)
-        cursor = align4(voff.to_u64() + vlen.to_u64())
-        if cursor + src_len + 512u64 > plan.len() { return CODE_NEED_DB }
-        let (lvoff, lvlen) = plan_variant_shader(db, mut plan, cursor, src_off, src_len,
-            flags | 2048u32)
-        cursor = align4(lvoff.to_u64() + lvlen.to_u64())
+        let used = false
+        if vi < raw_mats {
+            for mesh in raw.meshes {
+                for prim in mesh.primitives {
+                    if prim.material is .Some(m) && m.to_u64() == vi { used = true }
+                }
+            }
+        } else if needs_default { used = true }
         let e = 4u64 + vi * 16u64
-        std.bytes.store_u32_le_slice(mut plan, e, voff)
-        std.bytes.store_u32_le_slice(mut plan, e + 4u64, vlen)
-        std.bytes.store_u32_le_slice(mut plan, e + 8u64, lvoff)
-        std.bytes.store_u32_le_slice(mut plan, e + 12u64, lvlen)
+        if used {
+            let flags = material_variant_flags(df, du, vi)
+            if cursor + src_len + 512u64 > plan.len() { return CODE_NEED_DB }
+            let (voff, vlen) = plan_variant_shader(db, mut plan, cursor, src_off, src_len, flags)
+            cursor = align4(voff.to_u64() + vlen.to_u64())
+            std.bytes.store_u32_le_slice(mut plan, e, voff)
+            std.bytes.store_u32_le_slice(mut plan, e + 4u64, vlen)
+            let mf = DF_MAT_BASE + vi * DF_MAT_STRIDE
+            let need_lin = has_trans && df[mf + 13u64] <= 1.5f32
+                && std.f32.from_bits(du[DU_MAT_PHYS_BASE + vi * DU_MAT_PHYS_STRIDE + 2u64]) <= 0.0f32
+            if need_lin {
+                if cursor + src_len + 512u64 > plan.len() { return CODE_NEED_DB }
+                let (lvoff, lvlen) = plan_variant_shader(db, mut plan, cursor, src_off, src_len,
+                    flags | 2048u32)
+                cursor = align4(lvoff.to_u64() + lvlen.to_u64())
+                std.bytes.store_u32_le_slice(mut plan, e + 8u64, lvoff)
+                std.bytes.store_u32_le_slice(mut plan, e + 12u64, lvlen)
+            } else {
+                std.bytes.store_u32_le_slice(mut plan, e + 8u64, 0u32)
+                std.bytes.store_u32_le_slice(mut plan, e + 12u64, 0u32)
+            }
+        } else {
+            std.bytes.store_u32_le_slice(mut plan, e, 0u32)
+            std.bytes.store_u32_le_slice(mut plan, e + 4u64, 0u32)
+            std.bytes.store_u32_le_slice(mut plan, e + 8u64, 0u32)
+            std.bytes.store_u32_le_slice(mut plan, e + 12u64, 0u32)
+        }
         vi += 1u64
     }
     0u32

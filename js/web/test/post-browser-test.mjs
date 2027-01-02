@@ -630,6 +630,9 @@ try {
   await nav(`${base}/js/web/test/gltf-harness.html`);
   const legacyGltf = await evalJS(`(async () => {
     const base = '${base}';
+    // This hash is the deterministic CPU IBL reference; the GPU IBL path is
+    // checked separately (MAE <= 2) in ibl-gpu-browser-test.
+    window.__cherry3dNoGpuIbl = true;
     await window.mountGltf(base + '/films/showcase/assets/DamagedHelmet.glb',
       base + '/films/showcase/assets/studio_small_09_1k.hdr');
     const { sf } = window.arrays(); sf[0] = 0; sf[1] = 0;
