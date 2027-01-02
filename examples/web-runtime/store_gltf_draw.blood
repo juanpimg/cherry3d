@@ -203,12 +203,21 @@ fn gltf_inst_surface(sf: [f32], mut si: [u32], df: [f32], du: [u32], mut out: [u
         || std.f32.from_bits(du[DU_MAT_PHYS_BASE + mat * DU_MAT_PHYS_STRIDE + 2u64]) > 0.0f32) {
         return from
     }
-    let pid = (if use_inst {
-        if linear { P_GLTF_INST_SKIN_LINEAR } else { P_GLTF_INST_SKIN }
-    } else if linear { P_GLTF_INST_LINEAR } else { P_GLTF_INST }) + mat.to_u32()
-    let table = if linear { DU_MAT_LIN_VARIANT_BASE } else { DU_MAT_VARIANT_BASE }
-    let vo = table + mat * DU_MAT_VARIANT_STRIDE
-    let p = gltf_inst_program(mut si, mut out, from, pid, du[vo], du[vo + 1u64])
+    // Lit programs are defined up front by `lights_emit_pbr_variants`.
+    let lit = si[I_LIGHT_COUNT] != 0u32 || si[I_LIGHT_FLAGS] != 0u32
+    let pid = if lit {
+        lit_program(si[I_PUNCT_MASK], post_active(si), mat.to_u32())
+            + (if use_inst { P_PUNCT_INST_SKIN } else { P_PUNCT_INST })
+    } else {
+        (if use_inst {
+            if linear { P_GLTF_INST_SKIN_LINEAR } else { P_GLTF_INST_SKIN }
+        } else if linear { P_GLTF_INST_LINEAR } else { P_GLTF_INST }) + mat.to_u32()
+    }
+    let p = if lit { from } else {
+        let table = if linear { DU_MAT_LIN_VARIANT_BASE } else { DU_MAT_VARIANT_BASE }
+        let vo = table + mat * DU_MAT_VARIANT_STRIDE
+        gltf_inst_program(mut si, mut out, from, pid, du[vo], du[vo + 1u64])
+    }
     if si[I_GL_PROGRAM] != pid {
         p = emit_pbr_frame(sf, mut si, mut out, p, pid, vp, lvp, ld)
         p = gi_bind_uniforms(sf, mut si, mut out, p)

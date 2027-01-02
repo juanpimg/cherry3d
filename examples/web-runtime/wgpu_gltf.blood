@@ -181,13 +181,7 @@ fn wgpu_emit_gltf(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut ou
         records += si[I_GLTF_DRAW_COUNT].to_u64()
         p = wg_inst_uploads(mut si, du, mut out, p, made, casters.view_of())
     }
-    let s = 0u64
-    while s < si[I_GLTF_SKIN_COUNT].to_u64() {
-        let first = s * DU_SKIN_JOINTS_STRIDE
-        p = emit_cmd(mut out, p, WG_BONES, (DF_SKIN_MAT + first * 16u64).to_u32(), first.to_u32(),
-            du[DU_SKIN_INFO + s], 0u32)
-        s += 1u64
-    }
+    // Palettes first: they size the bone buffer the shared skins write into.
     if si[I_SKIN_ACTIVE] != 0u32 {
         let n = si[I_CROWD_N].to_u64()
         let pal_base = si[I_SKIN_DB_BASE].to_u64()
@@ -201,6 +195,13 @@ fn wgpu_emit_gltf(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32], mut ou
             base_s += n * jc
             ss += 1u64
         }
+    }
+    let s = 0u64
+    while s < si[I_GLTF_SKIN_COUNT].to_u64() {
+        let first = s * DU_SKIN_JOINTS_STRIDE
+        p = emit_cmd(mut out, p, WG_BONES, (DF_SKIN_MAT + first * 16u64).to_u32(), first.to_u32(),
+            du[DU_SKIN_INFO + s], 0u32)
+        s += 1u64
     }
     let lit = si[I_LIGHT_COUNT] != 0u32 || si[I_LIGHT_FLAGS] != 0u32
     if lit {

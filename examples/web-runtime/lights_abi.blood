@@ -84,6 +84,13 @@ const I_PUNCT_MASK: u64 = 9018u64
 const I_LIGHT_TILED: u64 = 9019u64
 /// Integer state base of the 8-word set of compiled lit variants.
 const I_PUNCT_BUILT: u64 = 9020u64
+/// Integer state base of the 8-word set of lit variants also built for the
+/// instanced GLB vertex shaders.
+const I_PUNCT_INST_BUILT: u64 = 9040u64
+/// Added to `lit_program` for the instanced GLB variant of a lit program.
+const P_PUNCT_INST: u32 = 32768u32
+/// Added to `lit_program` for the instanced, per-instance-palette variant.
+const P_PUNCT_INST_SKIN: u32 = 65536u32
 
 /// Integer state base of the 3-word cache of the glTF shadow atlas: a 64-bit
 /// signature of the pass inputs and a valid flag.
@@ -109,6 +116,7 @@ fn lit_variants_reset(mut si: [u32]) {
     let i = 0u64
     while i < 8u64 {
         si[I_PUNCT_BUILT + i] = 0u32
+        si[I_PUNCT_INST_BUILT + i] = 0u32
         i += 1u64
     }
 }

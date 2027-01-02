@@ -572,14 +572,14 @@ test "gltf: a punctual shadow map is redrawn only when its inputs change" {
     du[DU_PRIM_BASE + 2u64] = 3u32
     df_set_mat4(mut df, DF_NODE_WORLD, math.Mat4.IDENTITY)
     let mask = lights_shadow_prepare(mut sf, mut si, mut df, math.Mat4.IDENTITY, 1.0f32)
-    let first = lights_shadow_gltf(sf, mut si, df, du, mut out, CMD_FIRST, mask)
+    let first = lights_shadow_gltf(sf, mut si, df, du, mut out, CMD_FIRST, mask, [])
     assert first > CMD_FIRST
     // Same matrices and poses: nothing to draw.
-    assert lights_shadow_gltf(sf, mut si, df, du, mut out, CMD_FIRST, mask) == CMD_FIRST
+    assert lights_shadow_gltf(sf, mut si, df, du, mut out, CMD_FIRST, mask, []) == CMD_FIRST
     // A moved node redraws.
     df[DF_NODE_WORLD + 12u64] = 0.5f32
-    assert lights_shadow_gltf(sf, mut si, df, du, mut out, CMD_FIRST, mask) > CMD_FIRST
+    assert lights_shadow_gltf(sf, mut si, df, du, mut out, CMD_FIRST, mask, []) > CMD_FIRST
     // So does a lost context, which also recreates the atlas.
     invalidate_gl_cache(mut si)
-    assert lights_shadow_gltf(sf, mut si, df, du, mut out, CMD_FIRST, mask) > CMD_FIRST
+    assert lights_shadow_gltf(sf, mut si, df, du, mut out, CMD_FIRST, mask, []) > CMD_FIRST
 }

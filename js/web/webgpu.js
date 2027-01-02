@@ -30,7 +30,7 @@ const OP_UPLOAD = 4, OP_UPLOAD_REF = 12, WG_FRAME = 41, WG_RECORDS = 42, WG_PASS
   WG_LIGHTS = 68, WG_LIGHT_SHADOWS = 69, WG_SHADOW_ATLAS = 70, WG_SHADOW_VIEWPORT = 71,
   WG_GPU_UPLOAD = 72, WG_GPU_SETUP = 73, WG_GPU_CULL = 74, WG_GPU_DRAW = 75, WG_HIZ_BUILD = 77,
   WG_PARTICLE_INIT = 80, WG_PARTICLE_STEP = 81, WG_PARTICLE_DRAW = 82,
-  WG_SSR_UNIFORM = 83, WG_SSR_DRAW = 84, WG_GI_UPLOAD = 85;
+  WG_SSR_UNIFORM = 83, WG_SSR_DRAW = 84, WG_GI_UPLOAD = 85, WG_BONES_DB = 86;
 const RECORD_BYTES = 128, MATERIAL_BYTES = 256, BONE_BYTES = 8 * 64 * 64;
 const BLEND = 1, DEPTH_WRITE = 2, CULL = 4, SHADOW = 8, LINEAR = 16, NORMAL = 32,
   LIT = 64, TILED = 128, INDIRECT = 256, VARIANT_SHIFT = 8, PSHADOW = 1 << 25;
@@ -426,6 +426,13 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
     if (gpu.records && gpu.records.size >= size) return;
     gpu.release(gpu.records);
     gpu.records = storageBuffer(Math.max(size, 128 * RECORD_BYTES));
+    gpu.groups = {};
+  };
+  // Growing drops the contents: the largest write of a frame must come first.
+  const growBones = size => {
+    if (gpu.bones.size >= size) return;
+    gpu.release(gpu.bones);
+    gpu.bones = storageBuffer(Math.max(size, BONE_BYTES));
     gpu.groups = {};
   };
   // Light rows are 256 RGBA32F texels (4096 B): four rows of light parameters
@@ -936,13 +943,12 @@ export async function mount(canvas, wasmUrl, gltfUrl, envUrl, webgl) {
         gpu.materialGroups[a] = device.createBindGroup({ layout: gpu.materialLayout,
           entries: textures.concat(samplers).map((resource, binding) => ({ binding, resource })) });
         i += 18;
+      } else if (op === WG_BONES_DB) {
+        // Per-instance crowd palettes live in `db`: `a` bytes, `c` matrices at `b`.
+        growBones((b + c) * 64);
+        if (c) device.queue.writeBuffer(gpu.bones, b * 64, memory, state.db + a, c * 64);
       } else if (op === WG_BONES) {
-        const need = (b + c) * 64;
-        if (need > gpu.bones.size) {
-          gpu.release(gpu.bones);
-          gpu.bones = storageBuffer(Math.max(need, BONE_BYTES));
-          gpu.groups = {};
-        }
+        growBones((b + c) * 64);
         if (c) device.queue.writeBuffer(gpu.bones, b * 64, memory, state.df + 4 * a, c * 64);
       } else if (op === WG_LIGHTS) {
         growLights(b);
