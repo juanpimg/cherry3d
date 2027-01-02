@@ -971,7 +971,8 @@ export async function createScene(canvas, options = {}) {
   if (options.camera) camera.set(options.camera);
   if (options.light) light(options.light);
   if (options.post) app.post = options.post;
-  canvas.cherry3dApp = app;
+  // Not enumerable: a canvas that is serialized must not drag the app along.
+  Object.defineProperty(canvas, 'cherry3dApp', { value: app, configurable: true });
   if (options.crowd && options.crowd !== true) app.crowd(options.crowd.count ?? options.crowd, options.crowd.flags ?? 0);
   declared = populate(app, options, compose);
   if (options.objects && !options.camera?.position)
