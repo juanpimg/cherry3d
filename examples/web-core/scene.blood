@@ -13,9 +13,6 @@ const C3D_MESH_CAPACITY: u32 = 83u32
 /// C3D-0084: a mesh names a geometry or a material that does not exist.
 const C3D_MESH_UNKNOWN: u32 = 84u32
 
-/// Scene id of the mesh `store_id` of the mesh store.
-fn store_mesh_id(store_id: u32) -> u32 { MAX_MESHES + store_id }
-
 /// Appends a mesh of `geometry_id` and `material_id` at identity; returns its
 /// id, or `u32.MAX` on rejection.
 fn state_add_mesh(mut sf: [f32], mut si: [u32], geometry_id: u32, material_id: u32) -> u32 {
@@ -55,16 +52,6 @@ fn state_set_matrix(mut sf: [f32], mut si: [u32], mesh_id: u32, m: math.Mat4) {
     sf[o + 10u64] = m.z_axis.z; sf[o + 11u64] = m.z_axis.w
     sf[o + 12u64] = m.w_axis.x; sf[o + 13u64] = m.w_axis.y
     sf[o + 14u64] = m.w_axis.z; sf[o + 15u64] = m.w_axis.w
-}
-
-/// Sets the visibility of `mesh_id`; unknown ids are ignored.
-fn state_set_visible(mut si: [u32], mesh_id: u32, visible: bool) {
-    if mesh_id >= MAX_MESHES {
-
-        return
-    }
-    if mesh_id >= si[I_MESH_COUNT] { return }
-    si[mesh_visible_off(mesh_id)] = if visible { 1u32 } else { 0u32 }
 }
 
 /// Moves the pending rejection into the frame header.

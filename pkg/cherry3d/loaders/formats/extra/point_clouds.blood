@@ -64,13 +64,6 @@ struct PcdHeader {
     format: str
 }
 
-fn pcd_line_value(line: str, key: str) -> Option<Vec<str>> {
-    let tok = split_ws(trim_ascii(line))
-    if tok.len() == 0u64 { return .None }
-    if tok[0u64] == key { .Some(split_ws(trim_ascii(substr(line, key.len(), line.len())))) }
-    else { .None }
-}
-
 fn pcd_parse_header(bytes: [u8]) -> PcdHeader fails { cherry3d.loaders.formats.FormatError } {
     let header_len = 0u64
     let fmt = ""

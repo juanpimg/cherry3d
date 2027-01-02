@@ -399,17 +399,3 @@ pub fn material_set_rgba(mat: u32, mut si: [u32], rgba: [f32]) -> u32 {
     std.hot.box_put<Vec<f32>>(h, move v)
     1u32
 }
-
-/// Sets ambient, directional direction and directional colour.
-pub fn state_set_lights(mut sf: [f32], ambient: [f32], light_dir: [f32], light_color: [f32]) {
-    sf[F_AMB_R] = ambient[0u64]; sf[F_AMB_G] = ambient[1u64]; sf[F_AMB_B] = ambient[2u64]
-    sf[F_LDIR_X] = light_dir[0u64]; sf[F_LDIR_Y] = light_dir[1u64]; sf[F_LDIR_Z] = light_dir[2u64]
-    sf[F_LCOL_R] = light_color[0u64]; sf[F_LCOL_G] = light_color[1u64]; sf[F_LCOL_B] = light_color[2u64]
-}
-
-/// Sets the clear colour.
-pub fn state_set_clear(mut sf: [f32], rgb: [f32]) {
-    sf[F_CLEAR_R] = rgb[0u64]
-    sf[F_CLEAR_G] = rgb[1u64]
-    sf[F_CLEAR_B] = rgb[2u64]
-}
