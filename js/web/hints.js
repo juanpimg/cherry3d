@@ -3,9 +3,10 @@
 // mistake now throws an error that says what to write instead.
 
 const KEYS = {
-  createScene: 'objects lights wasmUrl gltf env backend camera light post crowd instances pointLight onPick animate autoStart',
-  mesh: 'geometry material color size box sphere plane floor custom position rotation scale matrix visible',
+  createScene: 'standard objects lights wasmUrl gltf env backend camera light post crowd instances pointLight onPick animate autoStart',
+  mesh: 'geometry material color roughness metalness size box sphere plane floor custom position rotation scale matrix visible',
   instances: 'geometry material color count',
+  material: 'color roughness metalness',
   light: 'ambient direction color clear shadows cascades envIntensity',
   pointLight: 'position direction color range spot coneCos penumbraCos shadow',
   'camera.set': 'position target fov near far orthoHeight',
@@ -16,7 +17,7 @@ const KEYS = {
 
 const SHADOWS = 'for shadows pass light: { shadows: true } to createScene(), or add a light with shadow: true';
 const SIZE = 'use box: [width, height, depth]';
-const TEXTURE = 'materials of app.mesh() only take a color; PBR maps come from a GLB (createScene gltf option)';
+const TEXTURE = 'materials of app.mesh() take color, roughness and metalness, no textures yet; PBR maps come from a GLB (createScene gltf option)';
 const HIERARCHY = 'there is no parent/child hierarchy: compute world positions, or set mesh.matrix';
 const HINTS = {
   colour: 'use color', colors: 'use color',
@@ -27,7 +28,7 @@ const HINTS = {
   parent: HIERARCHY, children: HIERARCHY,
   intensity: 'there is no intensity: multiply the linear color, e.g. color: [2, 2, 2]',
   castShadow: SHADOWS, receiveShadow: SHADOWS, shadows: SHADOWS,
-  roughness: TEXTURE, metalness: TEXTURE, map: TEXTURE, texture: TEXTURE,
+  map: TEXTURE, texture: TEXTURE,
   background: 'set the background with light: { clear: [r, g, b] }',
   lookAt: 'use target: [x, y, z]',
   antialias: 'use post: { fxaa: true }',

@@ -75,13 +75,15 @@ descarga:
 | `app.light({ shadows })` | `light: { shadows: true }` |
 | `app.pointLight()` | `pointLight: true` |
 | `app.instances()` | `instances: true` |
+| `roughness` / `metalness` en `app.mesh()` o `app.material()` | `standard: true` |
 | `app.post` | `post: { ... }` |
 | `app.onPick` | `onPick: fn` |
 | un GLB | `gltf: url` |
 
 Límites: 128 mallas de `app.mesh()`, 32 geometrías distintas, geometría propia
 de hasta 1365 vértices. Para miles de objetos, `app.instances()`. Las mallas de
-`app.mesh()` solo tienen color; las texturas y el PBR vienen de un GLB.
+`app.mesh()` tienen color y, si quieres brillo o metal, `roughness` y
+`metalness` (0..1); en instancias aún no, y las texturas vienen de un GLB.
 
 ## 4. Comprobar el resultado
 
@@ -219,6 +221,7 @@ app.animate = seconds => { orb.position.y = Math.sin(seconds) * 0.3; };
 | `SphereGeometry(r, w, h)` / `PlaneGeometry(w, h)` | `sphere: [r, w, h]` / `plane: [w, h]` |
 | `mesh.position.set(x, y, z)`, `mesh.rotation.y += d` | igual |
 | `mesh.material.color.set(c)` | `mesh.setColor(c)` |
+| `MeshStandardMaterial({ roughness, metalness })` | `{ box: [1,1,1], color, roughness: 0.3, metalness: 1 }` |
 | `scene.remove(mesh)` | `mesh.dispose()` |
 | `camera.position.set` / `camera.lookAt` | `app.camera.position.set` / `app.camera.lookAt` |
 | `PerspectiveCamera(75, …)` (grados) | `app.camera.fov = 75 * Math.PI / 180` |

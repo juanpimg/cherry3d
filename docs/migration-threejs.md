@@ -58,7 +58,8 @@ comprueba píxeles en Chrome headless):
 | `new THREE.Mesh(new THREE.BoxGeometry(1.2,1.2,1.2), new THREE.MeshStandardMaterial({color:0xe66120}))` | `app.mesh({ size:[1.2,1.2,1.2], color:[0.9,0.38,0.12,1] })` | `api-cube.html` |
 | `new THREE.SphereGeometry(0.7,16,12)` / `PlaneGeometry(8,8)` | `app.mesh({ sphere:[0.7,16,12] })` / `app.mesh({ geometry:{ plane:[8,8] } })` | `api-picking.html`, `api-lights.html` |
 | `camera.position.set(0,1.6,3.6); camera.lookAt(0,0.5,0)` | `app.camera.set({ position:[0,1.6,3.6], target:[0,0.5,0] })` (órbita con ratón incluida) | `api-cube.html` |
-| `new THREE.OrthographicCamera(l, r, t, b)` | `app.camera.set({ orthoHeight: t - b })` (el ancho sigue el aspecto; sin `ssao`/`dof`) | `api-ortho-browser-test.mjs` |
+| `new THREE.OrthographicCamera(l, r, t, b)` | `app.camera.set({ orthoHeight: t - b })` (el ancho sigue el aspecto; sin `ssao`/`dof`, pendiente) | `api-ortho-browser-test.mjs` |
+| `new THREE.MeshStandardMaterial({ color, roughness, metalness })` | `app.mesh({ color, roughness, metalness })` con `createScene(canvas, { standard: true })` (sin mapa de entorno ni texturas aún) | `api-standard-browser-test.mjs` |
 | `new THREE.GLTFLoader().load(url)` + `mixer.clipAction(...).play()` | `await createScene(canvas, { gltf: url })`; `app.clip = 0` | `api-gltf.html` (`assets/animated-cube.glb`) |
 | `AmbientLight` + `DirectionalLight` + `castShadow` / `CSM` | `light: { ambient:[...], direction:[...], cascades:2 }` + `app.pointLight({ spot:true, shadow:true })` | `api-lights.html` |
 | `new THREE.InstancedMesh(geo, mat, 2000)` + `setMatrixAt` | `app.instances({ geometry, count:2000 })` + `setMatrix(i, m16)` (o `setMatrices(inicio, datos)` para un tramo) / `setColor(i, color)` (`MeshStore` de Blood; opción `{ instances:true }` en `createScene`) | `api-browser-test.mjs` |

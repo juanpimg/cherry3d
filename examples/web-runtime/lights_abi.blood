@@ -146,6 +146,11 @@ fn light_features(sf: [f32], si: [u32], df: [f32]) -> u32 {
 
 /// Program id of the simple Lambert-like shader with punctual lights.
 const P_SIMPLE_LIT: u32 = 901u32
+/// Program of the meshes with a standard material.
+const P_STD: u32 = 902u32
+const I_STD_PROG_READY: u64 = 9035u64
+const I_STD_FS_OFF: u64 = 9036u64
+const I_STD_FS_LEN: u64 = 9037u64
 /// Uniform location index of `tpar` (tiles_x, tiles_y, rows, light_count).
 const U_LIGHT_TILE_PARAMS: u32 = 39u32
 /// Uniform location index of the shadow atlas sampler (`smap`).
@@ -176,6 +181,7 @@ fn light_set(mut df: [f32], mut si: [u32], pos: [f32; 3], dir: [f32; 3],
 fn light_state_init(mut si: [u32]) {
     si[I_LIGHT_COUNT] = 0u32
     si[I_LIGHT_PROG_READY] = 0u32
+    si[I_STD_PROG_READY] = 0u32
     si[I_LIGHT_SHADOWS] = 0u32
     si[I_LIGHT_SPOTS] = 0u32
     si[I_LIGHT_CASCADES] = 0u32
@@ -208,7 +214,16 @@ fn light_init_shaders(mut si: [u32], mut db: [u8]) {
     }
     si[I_LIGHT_FS_OFF] = cursor.to_u32()
     si[I_LIGHT_FS_LEN] = fs.len().to_u32()
-    si[I_GLTF_DB_USED] = align4(cursor + fs.len()).to_u32()
+    cursor = align4(cursor + fs.len())
+    let std_fs = cherry3d.host.web.gl.glsl_web_std_fs()
+    let k = 0u64
+    while k < std_fs.len() {
+        db[cursor + k] = std_fs.byte(k)
+        k += 1u64
+    }
+    si[I_STD_FS_OFF] = cursor.to_u32()
+    si[I_STD_FS_LEN] = std_fs.len().to_u32()
+    si[I_GLTF_DB_USED] = align4(cursor + std_fs.len()).to_u32()
 }
 
 /// Tiles of edge `px` needed to cover `extent` pixels.

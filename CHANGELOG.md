@@ -24,7 +24,15 @@
   `removePointLight(id)` mueven, cambian o quitan luces en vivo, como al mutar o
   retirar una luz de three.js.
 - **Nuevo (`@cherry3d/web/api`):** cámara ortográfica con
-  `camera.orthoHeight`, como `OrthographicCamera`. Sin `ssao` ni `dof`.
+  `camera.orthoHeight`, como `OrthographicCamera`. Sin `ssao` ni `dof`
+  (pendiente: three.js sí permite combinarlos).
+- **Corregido (WebGPU):** con sombras en cascada, las mallas podían dibujarse
+  con la posición de otra si alguna quedaba fuera de cámara o era transparente;
+  la pasada de sombras pisaba los datos de la pasada de color.
+- **Nuevo (`@cherry3d/web/api`):** `roughness` y `metalness` en `app.mesh` y
+  `app.material`, como `MeshStandardMaterial`, con luces y sombras en WebGL2 y
+  WebGPU (`{ standard: true }` u otra opción del runtime completo). Pendiente:
+  instancias, texturas y reflejos de un mapa de entorno.
 
 ## No publicado · migración a Blood 0.0.30
 

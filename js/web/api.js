@@ -19,6 +19,8 @@ const I_GEOM_VERT_COUNT_BASE = 96, I_GEOM_INDEX_OFF_BASE = 128;
 const I_GEOM_INDEX_COUNT_BASE = 160, I_GEOM_KIND_BASE = 192;
 const I_GEOM_ARRAY_SLOT_BASE = 224, I_GEOM_INDEX_SLOT_BASE = 256, I_GEOM_U16_BASE = 288;
 const I_MESH_BASE = 320, I_MESH_VISIBLE_BASE = 576, I_APP_BASE = 768;
+// Per-mesh standard material word (`I_MESH_PBR_BASE` in abi.blood).
+const I_MESH_PBR_BASE = 832, PBR_STD = 0x80000000;
 const I_CUSTOM_IDX_BASE = 1024, I_CUSTOM_IDX_CAP = 6144;
 const I_GLTF_CLIP_COUNT = 8197, I_GLTF_CLIP = 8200;
 const I_POST_FLAGS = 8230, I_POST_TONEMAP = 8231;
@@ -137,7 +139,7 @@ export async function createScene(canvas, options = {}) {
   checkKeys(options.post, 'post');
   options = sceneOptions(options);
   const full = options.backend === 'webgpu' || options.light || options.post
-    || options.crowd || options.onPick || options.pointLight || options.instances;
+    || options.crowd || options.onPick || options.pointLight || options.instances || options.standard;
   const variant = full ? 'web' : (options.gltf || options.env) ? 'gltf' : 'core';
   const wasmUrl = options.wasmUrl
     ? new URL(options.wasmUrl, location.href)
@@ -172,6 +174,8 @@ export async function createScene(canvas, options = {}) {
   const customAlloc = new Map();
   const geomRefs = new Uint32Array(MAX_GEOMETRIES);
   const matRefs = new Uint32Array(MAX_MATERIALS);
+  // PBR words of the standard materials; flat materials have no entry.
+  const matPbr = new Map();
   const instanceHandles = new Set();
   const meshes = new Set();
   let disposed = false;
@@ -181,7 +185,8 @@ export async function createScene(canvas, options = {}) {
     if (variant === 'web') return;
     const opt = what === 'post' ? '{ post: true }' : what === 'crowd' ? '{ crowd: true }'
       : what === 'pointLight' ? '{ pointLight: true } (or { light: true })'
-      : what === 'instances' ? '{ instances: true }' : '{ onPick: true }';
+      : what === 'instances' ? '{ instances: true }'
+      : what === 'standard materials' ? '{ standard: true }' : '{ onPick: true }';
     throw new Error(`cherry3d: ${what} requires the full runtime; pass ${opt} to createScene()`);
   };
 
@@ -393,8 +398,31 @@ export async function createScene(canvas, options = {}) {
     return n;
   }
 
+  const isStandard = spec => spec !== null && typeof spec === 'object'
+    && (spec.roughness !== undefined || spec.metalness !== undefined);
+
+  // Validates `{ roughness, metalness }` and packs them for the runtime; the
+  // defaults are those of three.js `MeshStandardMaterial`.
+  function pbrWord(spec) {
+    if (!isStandard(spec)) return 0;
+    fullOnly('standard materials');
+    const unorm = (v, name) => {
+      if (typeof v !== 'number' || !(v >= 0 && v <= 1))
+        throw new Error(`cherry3d: ${name} must be a number from 0 to 1`);
+      return Math.round(v * 255);
+    };
+    return (PBR_STD | unorm(spec.metalness ?? 0, 'metalness') << 16
+      | unorm(spec.roughness ?? 1, 'roughness') << 8) >>> 0;
+  }
+
   function material(color = [1, 1, 1, 1]) {
-    return addMaterial(color, true);
+    const spec = color !== null && typeof color === 'object' && !Array.isArray(color)
+      && (isStandard(color) || color.color !== undefined) ? color : null;
+    if (spec) checkKeys(spec, 'material');
+    const word = spec ? pbrWord(spec) : 0;
+    const id = addMaterial(spec ? spec.color ?? [1, 1, 1, 1] : color, true);
+    if (word) matPbr.set(id, word);
+    return id;
   }
 
   function addMaterial(color = [1, 1, 1, 1], explicit = false) {
@@ -407,6 +435,7 @@ export async function createScene(canvas, options = {}) {
     }
     matFreed.delete(n);
     matOwned.add(n);
+    matPbr.delete(n);
     if (explicit) matPinned.add(n); else matPinned.delete(n);
     matRefs[n] = 0;
     if (n < MAT_INLINE) {
@@ -429,8 +458,12 @@ export async function createScene(canvas, options = {}) {
       throw new Error('cherry3d: mesh limit (128) reached; use app.instances() or app.crowd() for more objects');
     const gNum = typeof spec.geometry === 'number' ? checkGeom(spec.geometry) : null;
     const mNum = typeof spec.material === 'number' ? checkMat(spec.material) : null;
+    if (mNum !== null && isStandard(spec))
+      throw new Error('cherry3d: roughness and metalness belong to the material; pass them to app.material()');
+    const word = mNum !== null ? matPbr.get(mNum) ?? 0 : pbrWord(spec);
     const g = gNum !== null ? gNum : addGeometry(spec.geometry ?? spec, false);
     const m = mNum !== null ? mNum : addMaterial(spec.color ?? [1, 1, 1, 1], false);
+    if (word) matPbr.set(m, word);
     const n = freeMesh.length ? freeMesh.pop() : candidate;
     geomRefs[g]++;
     matRefs[m]++;
@@ -438,6 +471,7 @@ export async function createScene(canvas, options = {}) {
     if (n >= i[I_MESH_COUNT]) i[I_MESH_COUNT] = n + 1;
     i[I_MESH_BASE + n * 2] = g;
     i[I_MESH_BASE + n * 2 + 1] = m;
+    i[I_MESH_PBR_BASE + n] = word;
     i[I_MESH_VISIBLE_BASE + n] = spec.visible === false ? 0 : 1;
     const o = F_MESH_BASE + n * 16;
     const state = {
@@ -519,6 +553,8 @@ export async function createScene(canvas, options = {}) {
 
   function instances(spec = {}) {
     fullOnly('instances');
+    if (isStandard(spec) || (typeof spec.material === 'number' && matPbr.has(spec.material)))
+      throw new Error('cherry3d: instances() does not support roughness and metalness yet; use app.mesh()');
     checkInstances(spec);
     const count = spec.count ?? 0;
     if (!Number.isInteger(count) || count < 0 || count > 1048576)

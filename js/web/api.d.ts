@@ -42,6 +42,14 @@ export type GeometrySpec =
   | { plane: Vec2 }
   | { custom: { positions: Float32Array | number[]; normals: Float32Array | number[];
       indices: Uint32Array | number[] } }; // shared 8192 f32 / 6144 u32 scratch
+/** Same meaning and defaults as three.js `MeshStandardMaterial`. */
+export type StandardMaterialSpec = {
+  color?: Color;
+  /** 0..1, default 1. */
+  roughness?: number;
+  /** 0..1, default 0. */
+  metalness?: number;
+};
 /** Unknown options throw. `geometry` or one of `box`/`sphere`/`plane`/`custom`;
  *  the default is a 1x1x1 box. A plane lies in XY facing +Z: rotate it by
  *  `[-Math.PI / 2, 0, 0]` to make a floor. Rotation order is YXZ. */
@@ -49,6 +57,9 @@ export type MeshSpec = {
   geometry?: GeometrySpec;
   material?: number;
   color?: Color;
+  /** Either one makes a standard (metallic-roughness) material; full runtime. */
+  roughness?: number;
+  metalness?: number;
   size?: Vec3;
   box?: Vec3;
   sphere?: [radius?: number, widthSegments?: number, heightSegments?: number];
@@ -113,6 +124,8 @@ export type SceneOptions = {
   crowd?: boolean | number | { count: number; flags?: number };
   /** Loads the full runtime for `app.instances()`. */
   instances?: boolean;
+  /** Loads the full runtime for materials with `roughness` / `metalness`. */
+  standard?: boolean;
   /** Loads the full runtime for `app.pointLight()`. */
   pointLight?: boolean;
   animate?: (time: number, app: Cherry3D) => void;
@@ -206,7 +219,7 @@ export interface Cherry3D {
   /** Explicit geometry stays pinned until `disposeGeometry(id)`. */
   geometry(spec: GeometrySpec): number;
   /** Explicit material stays pinned until `disposeMaterial(id)`. */
-  material(color?: Color): number;
+  material(color?: Color | StandardMaterialSpec): number;
   /** Built-in geometries are shared; mesh dispose frees only implicit resources. */
   mesh(spec?: MeshSpec): MeshHandle;
   /** InstancedMesh equivalent backed by the Blood MeshStore (full runtime). */
