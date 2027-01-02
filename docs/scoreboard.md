@@ -1,6 +1,6 @@
 # Marcador reproducible: cherry3d vs three.js r188
 
-> **Aviso (2027-01-02): estas cifras son anteriores a los últimos cambios y no son fiables.** Una auditoría encontró comparaciones que no eran equivalentes (arranque, postproceso, personajes animados, selección y transparencias). El marcador está pendiente de repetirse. Fallo conocido: la multitud GLB con pose propia por instancia no dibuja con luces, sombras o GI (ni sin ellas en WebGPU).
+> **Aviso (2027-01-02): estas cifras son anteriores a los últimos cambios y no son fiables.** Una auditoría encontró comparaciones que no eran equivalentes (arranque, postproceso, personajes animados, selección y transparencias). El marcador está pendiente de repetirse.
 
 
 Generado por `node js/web/test/scoreboard.mjs`. 2027-01-02T13:24:44.445Z.

@@ -1,5 +1,13 @@
 # Changelog
 
+## No publicado · multitudes GLB con luces
+
+- **Corregido (WebGPU):** la multitud GLB con pose propia por instancia no
+  dibujaba nada; `webgpu.js` ignoraba la orden que sube sus paletas de huesos.
+- **Corregido (WebGL2):** las instancias de un GLB desaparecían con luces
+  puntuales o focales; ahora tienen variantes iluminadas de sus programas y
+  proyectan sombra en el atlas.
+
 ## No publicado · migración a Blood 0.0.30
 
 - **Toolchain:** `workspace.blood` y `package.lock` actualizados de Blood

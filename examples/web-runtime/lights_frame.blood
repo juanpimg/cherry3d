@@ -106,7 +106,10 @@ fn lights_emit_pbr_variants(mut si: [u32], du: [u32], mut db: [u8], mut out: [u3
     let bit = mask * 2u32 + (if post_on { 1u32 } else { 0u32 })
     let word = I_PUNCT_BUILT + (bit / 32u32).to_u64()
     let flag = 1u32 << (bit % 32u32)
-    if (si[word] & flag) != 0u32 { return q }
+    let inst_word = I_PUNCT_INST_BUILT + (bit / 32u32).to_u64()
+    let solo = (si[word] & flag) == 0u32
+    let inst = store_exists(si) && (si[inst_word] & flag) == 0u32
+    if !solo && !inst { return q }
     let src = if post_on { DU_MAT_LIN_VARIANT_BASE } else { DU_MAT_VARIANT_BASE }
     let at = align4(si[I_GLTF_DB_USED].to_u64())
     let body = cherry3d.host.web.gl.GLSL_WEB_PBR_PUNCT_FS.len()
@@ -115,13 +118,26 @@ fn lights_emit_pbr_variants(mut si: [u32], du: [u32], mut db: [u8], mut out: [u3
         let vo = src + vm * DU_MAT_VARIANT_STRIDE
         if at + du[vo + 1u64].to_u64() + body + 512u64 > db.len() { return q }
         let len = light_variant_copy(si, mut db, at, du[vo].to_u64(), du[vo + 1u64].to_u64(), mask)
-        let next = emit_program_def(mut out, q, lit_program(mask, post_on, vm.to_u32()),
-            si[I_GLTF_VS_OFF], si[I_GLTF_VS_LEN], at.to_u32(), len.to_u32())
-        if next > q { q = next }
+        let pid = lit_program(mask, post_on, vm.to_u32())
+        if solo {
+            let next = emit_program_def(mut out, q, pid,
+                si[I_GLTF_VS_OFF], si[I_GLTF_VS_LEN], at.to_u32(), len.to_u32())
+            if next > q { q = next }
+        }
+        if inst {
+            let next = emit_program_def(mut out, q, pid + P_PUNCT_INST,
+                si[I_GLTF_INST_VS], si[I_GLTF_INST_VS + 1u64], at.to_u32(), len.to_u32())
+            if next > q { q = next }
+            let next_skin = emit_program_def(mut out, q, pid + P_PUNCT_INST_SKIN,
+                si[I_GLTF_INST_VS_BONES], si[I_GLTF_INST_VS_BONES + 1u64], at.to_u32(),
+                len.to_u32())
+            if next_skin > q { q = next_skin }
+        }
         at = align4(at + len)
         vm += 1u64
     }
     si[word] |= flag
+    if inst { si[inst_word] |= flag }
     si[I_GL_PROGRAM] = u32.MAX
     q
 }

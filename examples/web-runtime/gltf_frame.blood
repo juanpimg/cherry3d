@@ -502,15 +502,6 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
         si[I_GL_PROGRAM] = u32.MAX
         q
     } else { p0 }
-    let p = if shadow_on {
-        if !casters.is_empty() { si[I_SHADOW_SIG + 2u64] = 0u32 }
-        let q = lights_shadow_gltf(sf, mut si, df, du, mut out, p, si[I_LIGHT_FLAGS])
-        if !casters.is_empty() { si[I_SHADOW_SIG + 2u64] = 0u32 }
-        q
-    } else { p }
-    p = lights_emit_pbr_variants(mut si, du, mut db, mut out, p, post_on)
-    let p = gi_emit_variants(mut si, du, mut db, mut out, p, true)
-    let p = gi_emit_variants(mut si, du, mut db, mut out, p, false)
     if si[I_SKIN_ACTIVE] != 0u32 && si[I_BACKEND] != BACKEND_WEBGPU {
         gl_skin_prepare(mut si, df, du, mut db, plan, casters.view_of())
         let rows = si[I_SKIN_TOTAL_ROWS].to_u64()
@@ -521,6 +512,20 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
                 SKIN_TEX_WIDTH, rows.to_u32())
         }
     }
+    // Instance records must be on the GPU before any pass reads them.
+    if plan is .Some(made) {
+        p = gltf_inst_uploads(mut si, mut out, p, made, casters.view_of())
+    }
+    let p = if shadow_on {
+        if !casters.is_empty() { si[I_SHADOW_SIG + 2u64] = 0u32 }
+        let q = lights_shadow_gltf(sf, mut si, df, du, mut out, p, si[I_LIGHT_FLAGS],
+            casters.view_of())
+        if !casters.is_empty() { si[I_SHADOW_SIG + 2u64] = 0u32 }
+        q
+    } else { p }
+    p = lights_emit_pbr_variants(mut si, du, mut db, mut out, p, post_on)
+    let p = gi_emit_variants(mut si, du, mut db, mut out, p, true)
+    let p = gi_emit_variants(mut si, du, mut db, mut out, p, false)
     let has_trans = si[I_GLTF_HAS_TRANSMISSION] != 0u32
     if post_on {
         p = post_prepare(mut si, mut out, p, si[I_CANVAS_W], si[I_CANVAS_H])
@@ -654,8 +659,8 @@ pub fn build_gltf_frame(mut sf: [f32], mut si: [u32], mut df: [f32], du: [u32],
     }
     }
     }
-    if plan is .Some(made) {
-        p = gltf_inst_uploads(mut si, mut out, p, made, casters.view_of())
+    // Lit instances cast into the atlas instead (see `lights_shadow_gltf`).
+    if !lit && plan is .Some(made) {
         p = gltf_inst_shadow(mut si, df, du, mut out, p, casters.view_of(), lvp)
     }
     if post_on && (si[I_POST_FLAGS] & (POST_FLAG_SSAO | POST_FLAG_SSR)) != 0u32 {
