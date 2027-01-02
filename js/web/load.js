@@ -151,6 +151,8 @@ function prewarmShaders(k, x, a, stage, json) {
     const vsOff = db + w[si + 8202], vsLen = w[si + 8203];
     const vs = dec.decode(new Uint8Array(m, vsOff, vsLen));
     const count = dv.getUint32(0, true), p = k.prog, seen = new Set();
+    const sfsOff = db + w[si + 8207], sfsLen = w[si + 8208];
+    if (sfsLen) p(vs, dec.decode(new Uint8Array(m, sfsOff, sfsLen)), false);
     const add = (off, len) => {
         if (!len) return;
         const fs = dec.decode(new Uint8Array(m, plan + off, len)), key = vs + "\n" + fs;
@@ -163,6 +165,27 @@ function prewarmShaders(k, x, a, stage, json) {
     }
     x.blood_free(plan, planSize);
     return true;
+}
+
+// Waits asynchronously for every prewarmed WebGL program to finish linking,
+// polling KHR_parallel_shader_compile instead of issuing a blocking query.
+function waitPrograms(k) {
+    const gl = k.prog && k.prog.g, cache = k.prog && k.prog.c;
+    if (!gl || !cache) return null;
+    const ext = gl.getExtension("KHR_parallel_shader_compile");
+    if (!ext) return null;
+    const status = ext.COMPLETION_STATUS_KHR || 0x91B1;
+    const pending = [];
+    for (const q of cache.values())
+        if (!gl.getProgramParameter(q.p, status)) pending.push(q.p);
+    if (!pending.length) return Promise.resolve();
+    return (async () => {
+        while (pending.length) {
+            await new Promise(r => setTimeout(r, 1));
+            for (let i = pending.length - 1; i >= 0; i--)
+                if (gl.getProgramParameter(pending[i], status)) pending.splice(i, 1);
+        }
+    })();
 }
 
 /**
@@ -179,7 +202,7 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
     pre ||= preload(wasmUrl, envUrl, glbUrl);
     let work = { draco: undefined, images: new Map(), bitmaps: new Map(), bitmap: undefined,
         dracoReady: Promise.resolve(), done: Promise.resolve(), ktx2: [], target: 0 };
-    let earlyPrewarm = false;
+    let earlyPrewarm = false, envPending = null, shaderWait = null;
     const bytes = () => new Uint8Array(x.memory.buffer);
     const words = () => new Uint32Array(x.memory.buffer);
     // `si` word where Blood and the codecs report the `db` size they need.
@@ -189,6 +212,12 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
         bytes().set(data, at);
         return at;
     };
+    // Enqueue the PBR variants as soon as the JSON is known when no Draco
+    // workers contend for cores; Draco models wait for dracoReady below.
+    if (firstLoad && pre.jsonMatch && pre.ops[0] !== 1) {
+        earlyPrewarm = prewarmShaders(k, x, a, stage, pre.json);
+        if (earlyPrewarm) shaderWait = waitPrograms(k);
+    }
     const grow = () => {
         const n = Math.max(words()[need()] >>> 0, 2 * a[13]), at = x.blood_alloc(n, 16) >>> 0;
         bytes().copyWithin(at, a[12] >>> 0, (a[12] >>> 0) + a[13]);
@@ -242,7 +271,6 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
         ex._initialize?.();
         return modules[i] = ex;
     };
-    let envPending = null;
     if (envUrl) {
         const data = new Uint8Array(await (await pre.env).arrayBuffer());
         const align4 = n => (n + 3) & ~3;
@@ -297,21 +325,24 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
     }
     if (!glbUrl) { if (envPending) await envPending; return; }
     const data = await pre.glbData;
+    if (!earlyPrewarm && firstLoad && pre.jsonMatch && pre.ops[0] !== 1) {
+        earlyPrewarm = prewarmShaders(k, x, a, stage, pre.json);
+        if (earlyPrewarm) shaderWait = waitPrograms(k);
+    }
     if (pre.jsonMatch) {
         const m = await pre.warm;
         if (m) {
             work = m.prepare(wasmUrl, data, pre.json, k.f);
-            // With no Draco pool contending for cores, parse the JSON and stage
-            // the PBR variants while the KTX2/PNG workers run: Mesa compiles
-            // them in parallel instead of blocking the first frame.
-            if (firstLoad && pre.ops.length && pre.ops[0] !== 1) {
-                earlyPrewarm = prewarmShaders(k, x, a, stage, pre.json);
-            }
         }
     }
     // Draco runs first in the shared worker pool; wasm parses as soon as Draco
     // is ready (CODEC_FLAG_DEFER_KTX2 reserves KTX2 staging).
     await work.dracoReady;
+    if (firstLoad && !earlyPrewarm && pre.jsonMatch && pre.ops.length && pre.ops[0] === 1) {
+        // Draco is done; queue while the KTX2 workers still transcode.
+        earlyPrewarm = prewarmShaders(k, x, a, stage, pre.json);
+        if (earlyPrewarm) shaderWait = waitPrograms(k);
+    }
     if (envPending) await envPending;
     let code;
     for (;;) {
@@ -344,6 +375,7 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
                 add(w[du + 16384 + 4 * i], w[du + 16384 + 4 * i + 1]);
                 add(w[du + 16640 + 4 * i], w[du + 16640 + 4 * i + 1]);
             }
+            shaderWait = waitPrograms(k);
         }
         await work.done;
     }
@@ -389,4 +421,5 @@ export async function load(k, wasmUrl, envUrl, glbUrl, pre) {
             k.h[i] = wrap(await createImageBitmap(blob));
         } catch (_) { k.h[i] = null }
     }
+    if (shaderWait) await shaderWait;
 }
