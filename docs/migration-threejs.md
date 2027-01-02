@@ -60,6 +60,7 @@ comprueba píxeles en Chrome headless):
 | `camera.position.set(0,1.6,3.6); camera.lookAt(0,0.5,0)` | `app.camera.set({ position:[0,1.6,3.6], target:[0,0.5,0] })` (órbita con ratón incluida) | `api-cube.html` |
 | `new THREE.OrthographicCamera(l, r, t, b)` | `app.camera.set({ orthoHeight: t - b })` (el ancho sigue el aspecto; sin `ssao`/`dof`, pendiente) | `api-ortho-browser-test.mjs` |
 | `new THREE.MeshStandardMaterial({ color, roughness, metalness })` | `app.mesh({ color, roughness, metalness })` con `createScene(canvas, { standard: true })` (sin mapa de entorno) | `api-standard-browser-test.mjs` |
+| Varios `GLTFLoader.load` en una escena | `createScene(canvas, { gltf: [url, { url, position, scale }] })` | `api-models-browser-test.mjs` |
 | `new THREE.TextureLoader().load(url)` como `map` | `app.mesh({ map: await app.texture(url) })` en caja, esfera o plano | `api-texture-browser-test.mjs` |
 | `new THREE.GLTFLoader().load(url)` + `mixer.clipAction(...).play()` | `await createScene(canvas, { gltf: url })`; `app.clip = 0` | `api-gltf.html` (`assets/animated-cube.glb`) |
 | `AmbientLight` + `DirectionalLight` + `castShadow` / `CSM` | `light: { ambient:[...], direction:[...], cascades:2 }` + `app.pointLight({ spot:true, shadow:true })` | `api-lights.html` |

@@ -79,6 +79,7 @@ descarga:
 | `app.post` | `post: { ... }` |
 | `app.onPick` | `onPick: fn` |
 | un GLB | `gltf: url` |
+| varios GLB | `gltf: [url, { url, position, rotation, scale }]` |
 
 Límites: 128 mallas de `app.mesh()`, 32 geometrías distintas, geometría propia
 de hasta 1365 vértices, esferas de hasta 10000
